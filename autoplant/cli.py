@@ -12,6 +12,10 @@ def main(argv=None):
     ap.add_argument("--standard", default=None, help=f"profile name {sorted(PROFILES)} or JSON path")
     ap.add_argument("--spec", default=None, help="piping spec: folder/.zip of CSVs, .xlsx or .json (see examples/spec_sample)")
     ap.add_argument("--drawing-standard", default=None, help="drawing standard: built-in name or a JSON file (see /api/drawing-standard/template)")
+    ap.add_argument("--temp", type=float, default=None, help="design temperature (C) for all lines without their own (enables the thermal case)")
+    ap.add_argument("--pressure", type=float, default=None, help="design pressure (barg) for all lines without their own")
+    ap.add_argument("--no-autofix", action="store_true", help="do not let the stress loop adjust supports")
+    ap.add_argument("--stress-results", default=None, help="CSV of external stress analysis results (see autoplant/stress/external.py)")
     ap.add_argument("--outputs", default=",".join(ALL_OUTPUTS), help="comma list: " + ",".join(ALL_OUTPUTS))
     a = ap.parse_args(argv)
     if a.input.lower().endswith(".xml"):
@@ -32,6 +36,16 @@ def main(argv=None):
     if a.drawing_standard:
         from .drawing.standard import get_standard
         prj.drawing = get_standard(a.drawing_standard)
+    for l in prj.lines:
+        if a.temp is not None and l.design_temp_c is None:
+            l.design_temp_c = a.temp
+        if a.pressure is not None and l.design_pressure_bar is None:
+            l.design_pressure_bar = a.pressure
+    if a.no_autofix:
+        prj.stress_autofix = False
+    if a.stress_results:
+        from .stress import external
+        prj.stress_external = external.parse(a.stress_results, open(a.stress_results, "rb").read())
     res = run(prj, a.out, a.outputs.split(","), a.standard)
     print(f"QC {res.status}: {res.qc.errors} errors, {res.qc.warnings} warnings  ({res.seconds:.1f}s)")
     nr = sum(1 for r in res.routes.values() if r.note == "rack")

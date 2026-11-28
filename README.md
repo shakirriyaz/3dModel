@@ -68,6 +68,32 @@ Sources: [AVEVA multi-discipline supports](https://www.vizio.cz/eng/download/AVE
 [PCF SUPPORT record notes](https://www.sstusa.com/downloads/ReadmeSupplement_v730.pdf) - [MSS SP-58 overview](https://blog.ansi.org/ansi/ansi-mss-sp-58-2025-pipe-hangers-supports/?amp=1).
 The secondary sources disagree on some stress/deflection bases, so confirm the span criteria against your governing code.
 
+## Stress analysis loop (preliminary, with its own validated solver)
+
+CAESAR II / AutoPIPE cannot run here and are proprietary, so the loop has two layers: **(1) a built-in preliminary pipe stress solver** that lets AutoPlant close
+the loop by itself, and **(2) import of results from your real stress tool** so the layout follows the analysis you trust.
+
+* **Solver** (`autoplant/stress/solver.py`): 3D Euler-Bernoulli beam frame, 6 DOF per node, with one-way rests (lift-off detected), guides, anchors and rigid
+  equipment nozzles. **Validated** against closed-form solutions - cantilever bending in all three planes (incl. reaction sign), simply-supported deflection and
+  midspan moment, fully restrained thermal force `E A a dT`, free growth `a dT L`, torsion `TL/GJ`, guided-cantilever stiffness `12EI/L^3`, rotation invariance,
+  3D equilibrium, lift-off - and **cross-checked against PyNite**, an independent open-source FE package, on a 3D frame.
+* **Pipe model + code checks** (`stress/analysis.py`, `code.py`): load cases SUS (weight: pipe + content + insulation + valves, pressure stress `Pd/4t`), OPE (+ thermal),
+  EXP = OPE - SUS. Elbow flexibility factor and SIFs and tee SIFs per ASME B31.3 Appendix D (hand-checked: NPS 4 LR elbow h = 0.313, io = 1.95, ii = 1.63);
+  sustained `SL <= Sh`, expansion `SE <= SA = f[1.25(Sc+Sh) - SL]`; sag between supports; nozzle loads; support loads (weight case, operating, lateral, lift-off).
+  Inputs: design temperature / pressure per line (or a default in the design rules); material data are **indicative** unless you import a `materials` table
+  (`material, temp_c, e_mpa, alpha, sh_mpa, sc_mpa`) with your spec.
+* **The loop** (`stress/loop.py`): when a line fails, targeted support changes are tried and the whole network is re-analysed each time; a change is kept only if it lowers
+  the worst ratio. Sustained overstress / sag -> a rest is added in the worst gap. Expansion overstress or nozzle overload -> anchors/guides are released. Every action
+  is logged (workspace Stress tab, `stress_report.md`). Lines whose supports you edited by hand are never touched. What supports cannot fix (a line anchored at both
+  ends with too little flexibility) is reported as a QC error with the **recommended expansion-offset length** (guided cantilever `L = sqrt(3 E D d / SA)`).
+* **External results** (`stress/external.py`): import a CSV from CAESAR II/AutoPIPE (`type,id,load_op_n,load_hydro_n,lateral_n,sustained_ratio,expansion_ratio,note`):
+  support rows replace the preliminary loads (and re-select the catalogue support), line rows above 1.0 become QC errors. Export the model to those tools with the PCF files.
+* **Workspace**: Stress tab - set design conditions, stress colours on the pipes, deformed shape, auto-fix on/off, import external results, report; bottom Stress panel with ratios,
+  loop log and highest nozzle loads. CLI: `--temp 250 --pressure 20 [--no-autofix] [--stress-results ext.csv]`.
+* **Conservative choices**: expansion stress includes the thermal axial stress range (strict B31.3 omits it; profile option `expansion_include_axial`); cold modulus
+  throughout. **Not modelled / not claimed**: occasional (wind, seismic), hydrotest, surge, fatigue/cycles beyond the `f` factor, support friction and gaps, nozzle/equipment
+  flexibility and growth (equipment is a rigid anchor), spring hangers and snubbers, soil/buried pipe. This is screening for supports and flexibility, **not a certified stress analysis**.
+
 ## Drawings and the drawing standard
 ```bash
 autoplant plant.xml -o out --outputs iso_pdf,iso_svg,iso_dxf,ga_pdf,ga_dxf --drawing-standard my_standard.json
@@ -107,7 +133,7 @@ export AUTOPLANT_STEP_PYTHON=$PWD/.stepenv/bin/python
 Without it, STEP is skipped with a clear message; everything else still runs.
 
 ## Verified so far (what was actually run)
-* Unit/integration tests: 63 pass (STEP-with-OCP test runs when `AUTOPLANT_TEST_STEP_PYTHON` is set).
+* Unit/integration tests: 91 pass (STEP-with-OCP test runs when `AUTOPLANT_TEST_STEP_PYTHON` is set).
 * **Public pilot data** (`scripts/fetch_pilot_data.sh`, then `python scripts/run_corpus.py pilot_data`):
   * Equinor DISC example P&ID (12 equipment, 29 piping segments incl. tees and boundary connections): reads, routes, QC passes in <1 s.
   * 100 of 259 public DEXPI example files produce a plant model; **all 100 route completely and pass QC**. The other 159 are
@@ -134,6 +160,6 @@ Without it, STEP is skipped with a clear message; everything else still runs.
 ## Roadmap
 1. Your real piping classes through the importer (the sample is only a template); in-app spec editor.
 2. Reference-deliverable matching: drawing/isometric/BOM formats to your (E3D) standard.
-3. Stress-informed supports (thermal movement, spring hangers, nozzle loads; close the loop with CAESAR II/AutoPIPE results), support-steel design, spool-per-sheet fabrication drawings.
+3. Spring hangers / snubbers, occasional and hydrotest cases, equipment nozzle allowables (API 610 / vendor), automatic expansion loops (re-routing for flexibility), support-steel design, spool-per-sheet fabrication drawings.
 4. Validate on a real project: your P&ID, line list, spec, equipment data and an engineer-built 3D model to compare against.
 5. P&ID PDF/DWG recognition into DEXPI (public datasets: NORA, PID2Graph).

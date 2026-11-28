@@ -9,7 +9,7 @@ from .model import Project, Route, Equipment, Line, Nozzle, split_ref
 from . import pipeline, rack as rackmod
 from .standards import get_profile
 
-OUTPUTS_DEFAULT = ["ifc", "dxf", "iso_pdf", "iso_svg", "iso_dxf", "ga_pdf", "ga_dxf", "bom_csv", "qc_report", "clash_report", "viewer"]
+OUTPUTS_DEFAULT = ["ifc", "dxf", "iso_pdf", "iso_svg", "iso_dxf", "ga_pdf", "ga_dxf", "bom_csv", "qc_report", "clash_report", "viewer", "stress"]
 
 
 class EditError(ValueError):
@@ -116,6 +116,10 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
                     dirty.add(ln.id)
             if "service" in op:
                 ln.service = str(op["service"])
+            if "temp" in op:
+                ln.design_temp_c = None if op["temp"] in (None, "") else float(op["temp"])
+            if "pressure" in op:
+                ln.design_pressure_bar = None if op["pressure"] in (None, "") else float(op["pressure"])
             if "valves" in op:
                 ln.valves = [str(v) for v in op["valves"]]
                 dirty.add(ln.id)          # valve positions depend on the route
@@ -133,6 +137,17 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
                     dirty.add(l.id)
         elif kind in ("add_support", "move_support", "delete_support", "auto_supports"):
             _support_op(prj, op)
+        elif kind == "set_conditions_all":
+            for l in prj.lines:
+                if "temp" in op:
+                    l.design_temp_c = None if op["temp"] in (None, "") else float(op["temp"])
+                if "pressure" in op:
+                    l.design_pressure_bar = None if op["pressure"] in (None, "") else float(op["pressure"])
+        elif kind == "set_stress":
+            if "autofix" in op:
+                prj.stress_autofix = bool(op["autofix"])
+            if "install_temp" in op:
+                prj.install_temp_c = float(op["install_temp"])
         elif kind == "reroute":
             dirty.add(op["id"])
         elif kind == "set_nozzle":
@@ -265,6 +280,20 @@ def import_spec_dir(out_dir: str, name: str, data: bytes | None, outputs=None, a
     out = _run_edit(out_dir, mutate, {"ops": [{"op": "import_spec", "file": name if data is not None else None}]}, outputs, author)
     out["spec_warnings"] = 0 if report is None else len(report.warnings)
     return out
+
+
+def import_stress_results_dir(out_dir: str, name: str, data: bytes | None, outputs=None, author: str = "") -> dict:
+    """Attach (or clear, data=None) results of an external stress analysis; supports get the external loads, line ratios become QC gates."""
+    from .stress import external
+    try:
+        parsed = external.parse(name, data) if data is not None else {}
+    except external.ExternalError as ex:
+        raise EditError(str(ex))
+
+    def mutate(prj):
+        prj.stress_external = parsed
+        return set()
+    return _run_edit(out_dir, mutate, {"ops": [{"op": "import_stress_results", "file": name if data is not None else None}]}, outputs, author)
 
 
 def set_drawing_standard_dir(out_dir: str, data: dict, outputs=None, author: str = "") -> dict:

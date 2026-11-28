@@ -6,7 +6,7 @@ from .model import Project, Route, QCReport
 from .standards import get_profile
 from . import layout, routing, qc, bom, rack, clash, supports
 
-ALL_OUTPUTS = ["ifc", "dxf", "iso_pdf", "iso_svg", "iso_dxf", "ga_pdf", "ga_dxf", "pcf", "bom_csv", "qc_report", "clash_report", "viewer", "step"]
+ALL_OUTPUTS = ["ifc", "dxf", "iso_pdf", "iso_svg", "iso_dxf", "ga_pdf", "ga_dxf", "pcf", "stress", "bom_csv", "qc_report", "clash_report", "viewer", "step"]
 
 
 @dataclass
@@ -34,6 +34,18 @@ def build_model(prj: Project, standard: str | None = None, keep: dict | None = N
     router = routing.Router(prj, std)
     routes = router.route_all(keep=keep)
     prj.supports = supports.generate(prj, routes, std)
+    prj._stress = None
+    if std.stress_enabled and prj.supports:
+        from .stress import analysis as st_analysis, loop as st_loop, external as st_external
+        sres = st_analysis.analyze(prj, routes, std)
+        log = []
+        if prj.stress_autofix:
+            sres, log = st_loop.improve(prj, routes, std, sres)
+        unmatched = st_external.apply_loads(prj)
+        if unmatched:
+            prj.notes = [n for n in prj.notes if not n.startswith("external stress results")]
+            prj.notes.append(f"external stress results: {len(unmatched)} support tag(s) match nothing in this model ({', '.join(unmatched[:4])}...)")
+        prj._stress = (sres, log)
     report = qc.run_qc(prj, routes, std)
     return std, routes, report
 
@@ -67,6 +79,15 @@ def run(prj: Project, outdir: str, outputs=None, standard: str | None = None, ke
         os.makedirs(os.path.join(outdir, "iso"), exist_ok=True)
         for name in x_iso.write_svgs(prj, routes, os.path.join(outdir, "iso"), stamp):
             res.files.append("iso/" + name)
+    if "stress" in outputs and prj._stress is not None:
+        from .stress import report as st_report
+        import json as _json
+        with open(out("stress.json"), "w") as f:
+            _json.dump(st_report.data(prj, *prj._stress), f)
+        with open(out("stress_report.csv"), "w") as f:
+            f.write(st_report.csv_text(st_report.rows(prj, prj._stress[0])))
+        with open(out("stress_report.md"), "w") as f:
+            f.write(st_report.markdown(prj, *prj._stress))
     if "pcf" in outputs:
         from .export import pcf as x_pcf
         os.makedirs(os.path.join(outdir, "pcf"), exist_ok=True)

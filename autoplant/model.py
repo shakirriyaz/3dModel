@@ -1,7 +1,8 @@
 """Neutral project model (what the pipeline consumes and produces). Units: mm."""
 from __future__ import annotations
 from typing import Literal, Optional
-from pydantic import BaseModel, Field, ConfigDict
+from typing import Any
+from pydantic import BaseModel, Field, ConfigDict, PrivateAttr
 from .spec import PipeSpec, SpecView, Dims
 from .drawing.standard import DrawingStandard
 
@@ -47,6 +48,8 @@ class Line(BaseModel):
     spec: str = "A1"
     service: str = ""
     valves: list[str] = []                # e.g. ["gate", "check"]
+    design_temp_c: Optional[float] = None        # for stress analysis; None -> project default / no thermal case
+    design_pressure_bar: Optional[float] = None  # barg
     supports_manual: bool = False         # True: supports on this line were edited by hand and are not regenerated
     # `to` may be "@FREE" (stub to the plant boundary) or "@<line id>" (branch: tee into that line)
 
@@ -108,9 +111,14 @@ class Project(BaseModel):
     specs: dict[str, PipeSpec] = {}          # imported piping classes; empty -> built-in generic catalogue
     spec_source: dict = {}                   # {name, sha1, imported_at, warnings: [...]}
     supports: list[Support] = []
+    install_temp_c: float = 20.0
+    stress_autofix: bool = True              # remediation loop adjusts auto supports when stress checks fail
+    stress_external: dict = {}               # imported results from an external stress tool (CAESAR II, AutoPIPE, ...)
     drawing: DrawingStandard = DrawingStandard()   # isometric / GA drawing standard (title block, sheet, conventions)
     equipment: list[Equipment]
     lines: list[Line]
+
+    _stress: Any = PrivateAttr(default=None)       # runtime: (StressResult, loop log) of the last build - not saved
 
     def spec_view(self, code: str) -> SpecView:
         """Dimension source for a class code. With imported specs an unknown code falls back to the

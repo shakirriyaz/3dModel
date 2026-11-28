@@ -37,13 +37,14 @@ def _tee_pair(prj, routes, l1, i1, l2, i2) -> bool:
     return False
 
 
-def run_qc(prj: Project, routes: dict[str, Route], std: Profile) -> QCReport:
+def run_qc(prj: Project, routes: dict[str, Route], std: Profile, stress=None) -> QCReport:
     items: list[QCItem] = []
     checks = ["completeness", "nozzle_connectivity", "orthogonality", "pipe_size_known", "min_leg",
               "bend_count", "equipment_clash", "pipe_clash", "equipment_overlap", "headroom",
               "valve_fit", "duplicate_nozzle_use", "rack_clash", "self_clash", "tee_geometry", "input_note", "spec_unknown", "size_not_in_spec",
               "valve_not_in_spec", "branch_not_in_spec", "builtin_catalogue", "support_span", "support_missing",
-              "support_valve", "support_position", "support_load", "support_structure", "support_clash"]
+              "support_valve", "support_position", "support_load", "support_structure", "support_clash", "stress_conditions", "stress_sustained", "stress_expansion", "stress_sag",
+              "stress_nozzle", "stress_liftoff", "stress_external", "stress_model"]
 
     def add(check, sev, subj, msg, at=None):
         items.append(QCItem(check=check, severity=sev, subject=subj, message=msg,
@@ -217,6 +218,12 @@ def run_qc(prj: Project, routes: dict[str, Route], std: Profile) -> QCReport:
                 "pipes intersect" if hard else f"pipe gap < {std.pipe_gap:.0f} mm (legs {i1}/{i2})",
                 _centre(bb1, bb2))
     items += supmod.check(prj, routes, std)
+    if stress is not None:
+        from .stress import check as stresscheck
+        items += stresscheck.check(prj, routes, std, stress[0], stress[1])
+    elif prj._stress is not None:
+        from .stress import check as stresscheck
+        items += stresscheck.check(prj, routes, std, prj._stress[0], prj._stress[1])
     errors = sum(1 for i in items if i.severity == "error")
     return QCReport(passed=errors == 0, errors=errors, warnings=len(items) - errors,
                     checks_run=checks, items=items, standard=std.name, standard_validated=std.validated)

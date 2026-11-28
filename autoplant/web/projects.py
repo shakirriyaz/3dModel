@@ -3,7 +3,7 @@ from __future__ import annotations
 import io, json, os, shutil, tempfile, zipfile
 from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse, HTMLResponse, PlainTextResponse
+from fastapi.responses import FileResponse, StreamingResponse, HTMLResponse, PlainTextResponse, JSONResponse
 from pydantic import BaseModel
 from .. import editing, clash
 from . import specapi
@@ -271,6 +271,35 @@ def project_drawing_standard(pid: int, base_rev: int = Form(...), file: UploadFi
         rev = st.add_revision(pid, u["id"], "drawing", f"drawing standard {data.get('name', '')}", result, os.path.join(out, "model.json"))
         st.audit(pid, u["id"], "drawing_standard", str(data.get("name", "")))
     return {"rev": rev, **result}
+
+
+@router.post("/api/projects/{pid}/stress/import")
+def project_stress_import(pid: int, base_rev: int = Form(...), file: UploadFile | None = File(None), clear: bool = Form(False),
+                          u: dict = Depends(user), st: Store = Depends(store)):
+    need(st, pid, u, "editor")
+    if file is None and not clear:
+        raise HTTPException(400, "provide a results file or clear=true")
+    with st.plock(pid):
+        cur = st.project(pid)["current_rev"]
+        if base_rev != cur:
+            raise HTTPException(409, {"message": "someone else changed this project - reload and retry", "current_rev": cur})
+        out = os.path.join(st.project_dir(pid), "out")
+        try:
+            result = editing.import_stress_results_dir(out, file.filename if file else "", None if clear else file.file.read(), outputs=DEFAULT_OUTPUTS, author=u["username"])
+        except editing.EditError as ex:
+            raise HTTPException(422, str(ex))
+        rev = st.add_revision(pid, u["id"], "stress", "external stress results" if not clear else "external stress results cleared", result, os.path.join(out, "model.json"))
+        st.audit(pid, u["id"], "stress_import", file.filename if file else "cleared")
+    return {"rev": rev, **result}
+
+
+@router.get("/api/projects/{pid}/stress")
+def project_stress(pid: int, u: dict = Depends(user), st: Store = Depends(store)):
+    need(st, pid, u, "viewer")
+    p = Path(st.project_dir(pid), "out", "stress.json")
+    if not p.exists():
+        raise HTTPException(404, "no stress results")
+    return JSONResponse(json.loads(p.read_text()))
 
 
 @router.get("/api/projects/{pid}/spec")

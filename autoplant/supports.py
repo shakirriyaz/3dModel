@@ -432,46 +432,51 @@ def generate(prj: Project, routes: dict[str, Route], std: Profile) -> list[Suppo
                 kinds[k] = "anchor"
         if ln.supports_manual:
             kinds = [m.kind for m in man]
-        # 8) mounting + stanchion height + loads
-        w = weights(prj, ln, std)
-        wo = (w["pipe"] + w["op"] + w["ins"]) * G / 1000.0           # N/mm
-        wh = (w["pipe"] + w["hydro"] + w["ins"]) * G / 1000.0
-        valves = [(run._s_of(p), valve_weight(prj, ln, vt) * G) for vt, p in rt.valve_positions]
-        valve_load = [0.0] * len(S)                    # each valve is carried by exactly ONE support (nearest; ties -> the lower one)
-        for sv, vw in valves:
-            valve_load[min(range(len(S)), key=lambda k: (abs(S[k] - sv), k))] += vw
-        for idx, (s, kd) in enumerate(zip(S, kinds)):
-            left = s - (S[idx - 1] if idx else 0.0)
-            right = (S[idx + 1] if idx + 1 < len(S) else run.L) - s
-            lo_trib = left if idx == 0 else left / 2
-            hi_trib = right if idx + 1 == len(S) else right / 2
-            trib = lo_trib + hi_trib
-            vload = valve_load[idx]
-            pos = point_at(run.pts, run.cum, s)
-            tier = _on_rack_leg(prj, run, s)
-            if tier is not None:
-                mounting, h = "rack_beam", max(run.dm.r * 0 + (400.0 - run.dm.r), 100.0)
-            elif run.vertical(s):
-                mounting, h = "needs_steel", 0.0
-            else:
-                h = pos[2] - run.dm.r - 100.0
-                mounting = "sleeper" if h <= 150.0 else ("stanchion" if h <= std.stanchion_max_height_mm else "needs_steel")
-                h = max(h, 0.0)
-                if round(s, 1) in forced and mounting == "stanchion":
-                    mounting = "needs_steel"
-            if round(s, 1) in offbeam:
-                mounting = "needs_steel"
-            n += 1
-            V_op, V_h = wo * trib + vload, wh * trib + vload
-            lat = std.friction_coefficient * max(V_op, V_h) if kd in ("guide", "anchor", "riser_guide") else 0.0
-            sup = Support(id=f"PS-{ln.id[-18:]}-{idx + 1:02d}", line=ln.id, s=s, pos=tuple(round(v, 1) for v in pos), kind=kd, mounting=mounting,
-                          height=round(h, 1), load_op_n=round(V_op, 0), load_hydro_n=round(V_h, 0), lateral_n=round(lat, 0), auto=not ln.supports_manual)
-            if round(s, 1) in stool:
-                sup.note = "VALVE STOOL: no free pipe next to the valve(s) - support under the valve body"
-            if round(s, 1) in offbeam:
-                sup.note = f"ADD INTERMEDIATE RACK BEAM at x={pos[0]:.0f} (rack bay {prj.rack.bay:.0f} mm is too long for this line)"
-            out.append(sup)
+        out.extend(_finalize_line(prj, ln, rt, std, run, S, kinds, forced, offbeam, stool))
     _select_catalogue(prj, out)
+    return out
+
+
+def _finalize_line(prj: Project, ln, rt: Route, std: Profile, run: "Run", S: list, kinds: list, forced: set, offbeam: set, stool: set) -> list[Support]:
+    """Mounting, stanchion height and preliminary loads for the supports (S = distances along the line, kinds = their types)."""
+    out: list[Support] = []
+    w = weights(prj, ln, std)
+    wo = (w["pipe"] + w["op"] + w["ins"]) * G / 1000.0           # N/mm
+    wh = (w["pipe"] + w["hydro"] + w["ins"]) * G / 1000.0
+    valves = [(run._s_of(p), valve_weight(prj, ln, vt) * G) for vt, p in rt.valve_positions]
+    valve_load = [0.0] * len(S)                    # each valve is carried by exactly ONE support (nearest; ties -> the lower one)
+    for sv, vw in valves:
+        valve_load[min(range(len(S)), key=lambda k: (abs(S[k] - sv), k))] += vw
+    for idx, (s, kd) in enumerate(zip(S, kinds)):
+        left = s - (S[idx - 1] if idx else 0.0)
+        right = (S[idx + 1] if idx + 1 < len(S) else run.L) - s
+        lo_trib = left if idx == 0 else left / 2
+        hi_trib = right if idx + 1 == len(S) else right / 2
+        trib = lo_trib + hi_trib
+        vload = valve_load[idx]
+        pos = point_at(run.pts, run.cum, s)
+        tier = _on_rack_leg(prj, run, s)
+        if tier is not None:
+            mounting, h = "rack_beam", max(run.dm.r * 0 + (400.0 - run.dm.r), 100.0)
+        elif run.vertical(s):
+            mounting, h = "needs_steel", 0.0
+        else:
+            h = pos[2] - run.dm.r - 100.0
+            mounting = "sleeper" if h <= 150.0 else ("stanchion" if h <= std.stanchion_max_height_mm else "needs_steel")
+            h = max(h, 0.0)
+            if round(s, 1) in forced and mounting == "stanchion":
+                mounting = "needs_steel"
+        if round(s, 1) in offbeam:
+            mounting = "needs_steel"
+        V_op, V_h = wo * trib + vload, wh * trib + vload
+        lat = std.friction_coefficient * max(V_op, V_h) if kd in ("guide", "anchor", "riser_guide") else 0.0
+        sup = Support(id=f"PS-{ln.id[-18:]}-{idx + 1:02d}", line=ln.id, s=s, pos=tuple(round(v, 1) for v in pos), kind=kd, mounting=mounting,
+                      height=round(h, 1), load_op_n=round(V_op, 0), load_hydro_n=round(V_h, 0), lateral_n=round(lat, 0), auto=not ln.supports_manual)
+        if round(s, 1) in stool:
+            sup.note = "VALVE STOOL: no free pipe next to the valve(s) - support under the valve body"
+        if round(s, 1) in offbeam:
+            sup.note = f"ADD INTERMEDIATE RACK BEAM at x={pos[0]:.0f} (rack bay {prj.rack.bay:.0f} mm is too long for this line)"
+        out.append(sup)
     return out
 
 
@@ -485,6 +490,38 @@ def _valve_groups(run) -> list[tuple[float, float]]:
         else:
             groups.append((z0, z1))
     return groups
+
+
+def rebuild_line(prj: Project, routes: dict, std: Profile, ln, items: list, origin_auto: bool = True) -> list[Support]:
+    """Rebuild one line's supports from [(s, kind, note)] - used by the stress loop to add / remove / re-type supports.
+    Flags (valve stool, off-beam, clashing stanchion) are recomputed from the geometry."""
+    rt = routes[ln.id]
+    run = Run(prj, ln, rt, std)
+    items = sorted(items, key=lambda it: it[0])
+    S = [round(it[0], 1) for it in items]
+    kinds = [it[1] for it in items]
+    equip = [e.box() for e in prj.equipment]
+    beams = _beam_xs(prj)
+    stool, offbeam, forced = set(), set(), set()
+    for s_ in S:
+        if any(z0 < s_ < z1 for z0, z1, k, _ in run.zones if k == "valve"):
+            stool.add(s_)
+        if _on_rack_leg(prj, run, s_) is not None:
+            if not any(abs(point_at(run.pts, run.cum, s_)[0] - bx) < 1.0 for bx in beams):
+                offbeam.add(s_)
+        else:
+            pos = point_at(run.pts, run.cum, s_)
+            h = pos[2] - run.dm.r - 100.0
+            if not run.vertical(s_) and 150.0 < h <= std.stanchion_max_height_mm and not _stanchion_clear(prj, ln, pos, h, std.stanchion_section_mm, routes, equip):
+                forced.add(s_)
+    new = _finalize_line(prj, ln, rt, std, run, S, kinds, forced, offbeam, stool)
+    _select_catalogue(prj, new)
+    for sp_, it in zip(new, items):
+        sp_.auto = origin_auto
+        extra = it[2] if len(it) > 2 else ""
+        if extra:
+            sp_.note = (sp_.note + " | " if sp_.note else "") + extra
+    return new
 
 
 def _same_axis(a, b, c):

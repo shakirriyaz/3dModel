@@ -31,8 +31,23 @@ def scene_dict(prj: Project, routes: dict[str, Route], stamp: str, qc=None, bom=
     sup = [{"id": s.id, "line": s.line, "kind": s.kind, "mounting": s.mounting, "p": s.pos, "h": s.height, "s": s.s,
             "load_op": s.load_op_n, "load_hydro": s.load_hydro_n, "lateral": s.lateral_n, "code": s.code, "desc": s.description,
             "auto": s.auto, "note": s.note} for s in prj.supports]
+    st = prj._stress[0] if prj._stress is not None else None
+    for l_ in lines:
+        ls = st.lines.get(l_["id"]) if st else None
+        if ls is not None and not ls.note:
+            l_["stress"] = {"r_sus": round(float(ls.r_sus), 3), "r_exp": round(float(ls.r_exp), 3), "sag": round(float(ls.sag_mm), 2), "ok": bool(ls.ok), "temp": ls.temp_c,
+                            "nodes": [{"p": list(n.p), "r": round(float(max(n.r_sus, n.r_exp)), 3), "d": list(n.disp)} for n in ls.nodes]}
+        l_["design_temp"] = next((x.design_temp_c for x in prj.lines if x.id == l_["id"]), None)
+        l_["design_pressure"] = next((x.design_pressure_bar for x in prj.lines if x.id == l_["id"]), None)
+    if st:
+        for s_ in sup:
+            v = st.supports.get(s_["id"])
+            if v:
+                s_["stress"] = {"fz_sus": round(v["fz_sus"]), "fz_ope": round(v["fz_ope"]), "lat_ope": round(v["lateral_ope"]), "lift": bool(v["lift_off"])}
     d = {"name": prj.name, "stamp": stamp, "equipment": eq, "lines": lines, "steel": steel, "supports": sup,
          "rack": {"bay": prj.rack.bay, "active": prj.rack.active},
+         "stress_log": (prj._stress[1] if prj._stress is not None else []), "stress_nozzles": (st.nozzles if st else []),
+         "stress_on": bool(st and st.lines), "autofix": prj.stress_autofix, "stress_external": (prj.stress_external or {}).get("source"),
          "failed": [{"id": k, "note": v.note} for k, v in routes.items() if v.status != "routed"]}
     if qc is not None:
         d["qc"] = json.loads(qc.model_dump_json())

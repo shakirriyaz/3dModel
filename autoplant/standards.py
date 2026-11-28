@@ -8,6 +8,9 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 
+from typing import Optional
+
+
 class Profile(BaseModel):
     name: str
     description: str = ""
@@ -44,6 +47,16 @@ class Profile(BaseModel):
     friction_coefficient: float = 0.3
     stanchion_max_height_mm: float = 3000.0
     stanchion_section_mm: float = 250.0        # stanchion footprint used for clash checks
+    # --- pipe stress (preliminary; all PLACEHOLDER defaults - set your design basis)
+    stress_enabled: bool = True
+    default_design_temp_c: Optional[float] = None    # applied to lines with no temperature of their own; None -> no thermal case
+    default_design_pressure_bar: float = 0.0
+    cycle_factor: float = 1.0                        # f in the B31.3 expansion allowable (<= 7000 cycles -> 1.0)
+    sag_limit_mm: float = 2.5
+    expansion_include_axial: bool = True             # add the thermal axial stress range to SE (conservative; strict B31.3 omits it)
+    nozzle_force_limit_n: Optional[float] = None     # resultant force limit per nozzle (set from your equipment vendor / API 610 basis)
+    nozzle_moment_limit_nm: Optional[float] = None
+    stress_loop_max_iterations: int = 8
 
 
 PROFILES = {

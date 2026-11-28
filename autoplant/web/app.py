@@ -141,6 +141,22 @@ def spec_template():
     return specapi.template_zip()
 
 
+@app.post("/api/jobs/{job}/stress/import")
+def job_stress_import(job: str, file: UploadFile = File(None), clear: bool = Form(False)):
+    try:
+        return editing.import_stress_results_dir(str(_out(job)), file.filename if file else "", None if clear else file.file.read())
+    except editing.EditError as ex:
+        raise HTTPException(422, str(ex))
+
+
+@app.get("/api/jobs/{job}/stress")
+def job_stress(job: str):
+    p = _out(job) / "stress.json"
+    if not p.exists():
+        raise HTTPException(404, "no stress results")
+    return JSONResponse(json.loads(p.read_text()))
+
+
 @app.get("/api/drawing-standard/template")
 def drawing_standard_template():
     from ..drawing.standard import BUILTIN

@@ -1,0 +1,63 @@
+"""Stress report outputs (JSON for the workspace, CSV and Markdown for people) incl. the assumptions every result rests on."""
+from __future__ import annotations
+import csv, io
+from ..model import Project
+
+ASSUMPTIONS = [
+    "PRELIMINARY analysis for support/flexibility screening - not a certified stress analysis; verify critical lines in your stress tool.",
+    "Code basis: ASME B31.3-style sustained (SL <= Sh) and expansion (SE <= SA = f[1.25(Sc+Sh)-SL]) checks; SIFs/flexibility per Appendix D (bends, welded tees).",
+    "Load cases: SUS = weight (pipe + operating content + insulation + valve weights) with pressure stress Pd/4t added; OPE = SUS + thermal growth; EXP = OPE - SUS.",
+    "Expansion stress includes the thermal axial stress range (conservative; the strict B31.3 formula omits it) - profile option.",
+    "Equipment nozzles and boundary connections are rigid anchors (equipment growth and nozzle flexibility ignored). No support friction, gaps or settlements.",
+    "Rest supports are one-way (lift-off is detected); guides restrain the horizontal axis normal to the pipe; anchors fix all six DOF.",
+    "Elbows are two bars with the B31.3 flexibility factor; valves are modelled five times stiffer than pipe. Cold modulus is used throughout.",
+    "No occasional (wind/seismic), hydrotest, surge or cyclic cases. Material data are indicative unless a `materials` table was imported.",
+]
+
+
+def data(prj: Project, res, log) -> dict:
+    lines = {}
+    for lid, ls in res.lines.items():
+        lines[lid] = {"ok": bool(ls.ok), "note": ls.note, "temp_c": ls.temp_c, "pressure_bar": ls.pressure_bar, "sh_mpa": round(ls.sh, 1), "sc_mpa": round(ls.sc, 1),
+                      "r_sus": round(float(ls.r_sus), 4), "r_exp": round(float(ls.r_exp), 4), "sag_mm": round(float(ls.sag_mm), 2), "growth_mm": round(float(ls.max_growth_mm), 1),
+                      "material_source": ls.material_source,
+                      "nodes": [{"p": list(n.p), "r_sus": round(float(n.r_sus), 3), "r_exp": round(float(n.r_exp), 3), "disp": list(n.disp), "kind": n.kind} for n in ls.nodes]}
+    supports = {t: {k: (round(float(v), 1) if isinstance(v, float) else v) for k, v in s.items()} for t, s in res.supports.items()}
+    return {"lines": lines, "supports": supports, "nozzles": res.nozzles, "loop": log, "failed_networks": res.failed_networks,
+            "assumptions": ASSUMPTIONS, "external": {"source": (prj.stress_external or {}).get("source")}}
+
+
+def rows(prj: Project, res) -> list[dict]:
+    out = []
+    for lid, ls in sorted(res.lines.items()):
+        out.append({"line": lid, "design_temp_c": "" if ls.temp_c is None else ls.temp_c, "pressure_bar": ls.pressure_bar,
+                    "sustained_ratio": round(float(ls.r_sus), 3), "expansion_ratio": round(float(ls.r_exp), 3), "sag_mm": round(float(ls.sag_mm), 2),
+                    "max_growth_mm": round(float(ls.max_growth_mm), 1), "Sh_MPa": round(ls.sh, 1), "status": "OK" if ls.ok else ("NOT SOLVED" if ls.note else "FAIL"),
+                    "material_data": ls.material_source})
+    return out
+
+
+def csv_text(rs: list[dict]) -> str:
+    if not rs:
+        return ""
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=list(rs[0]))
+    w.writeheader()
+    w.writerows(rs)
+    return buf.getvalue()
+
+
+def markdown(prj: Project, res, log) -> str:
+    rs = rows(prj, res)
+    fail = [r for r in rs if r["status"] != "OK"]
+    out = [f"# Stress report - {prj.name}", "", f"Lines analysed: {len(rs)} - failing: {len(fail)}", ""]
+    out += ["| Line | T C | P bar | SL/Sh | SE/SA | Sag mm | Growth mm | Status |", "|---|---|---|---|---|---|---|---|"]
+    out += [f"| {r['line']} | {r['design_temp_c']} | {r['pressure_bar']} | {r['sustained_ratio']} | {r['expansion_ratio']} | {r['sag_mm']} | {r['max_growth_mm']} | {r['status']} |" for r in rs]
+    if log:
+        out += ["", "## Support changes made by the stress loop", ""] + [f"- {e['line']}: {e['action']} (worst ratio {e['worst_before']} -> {e['worst_after']})" for e in log]
+    if res.nozzles:
+        top = sorted(res.nozzles, key=lambda n: -n["F_ope_n"])[:10]
+        out += ["", "## Highest nozzle loads (operating, rigid-anchor assumption)", "", "| Line | Nozzle | F kN | M kNm |", "|---|---|---|---|"]
+        out += [f"| {n['line']} | {n['ref']} | {n['F_ope_n'] / 1000:.2f} | {n['M_ope_nm'] / 1000:.2f} |" for n in top]
+    out += ["", "## Assumptions", ""] + [f"- {a}" for a in ASSUMPTIONS]
+    return "\n".join(out) + "\n"

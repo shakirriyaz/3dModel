@@ -85,6 +85,14 @@ class SupportRow(BaseModel):
     weight_kg: Optional[float] = None
 
 
+class MaterialPoint(BaseModel):
+    temp_c: float
+    e_mpa: float
+    alpha: float                                # mean thermal expansion coefficient 20 C -> temp_c, in 1e-6 / C
+    sh_mpa: float                               # hot allowable stress at temp_c
+    sc_mpa: Optional[float] = None              # cold allowable (taken from the lowest-temperature row when omitted)
+
+
 class PipeSpec(BaseModel):
     code: str
     description: str = ""
@@ -98,6 +106,7 @@ class PipeSpec(BaseModel):
     flanges: list[FlangeRow] = []
     branches: list[BranchRow] = []
     supports: list[SupportRow] = []
+    material_data: list[MaterialPoint] = []     # optional stress data for this class's material
 
 
 class Issue(BaseModel):
@@ -247,7 +256,7 @@ class Dims:
 
 # ----------------------------------------------------------------------------- import
 
-TABLES = ("classes", "pipe", "fittings", "valves", "flanges", "branches", "supports")
+TABLES = ("classes", "pipe", "fittings", "valves", "flanges", "branches", "supports", "materials")
 ALIASES = {
     "class": "class", "spec": "class", "piping_class": "class", "pipe_class": "class", "code": "code_c",
     "nps": "nps", "size": "nps", "size_in": "nps", "nps_in": "nps", "dn": "dn",
@@ -269,6 +278,8 @@ ALIASES = {
     "bolts": "bolts", "bolt_count": "bolts", "bolt_size": "bolt_size",
     "gasket_code": "gasket_code", "gasket_description": "gasket_description",
     "min_nps": "min_nps", "max_nps": "max_nps",
+    "e_mpa": "e_mpa", "e": "e_mpa", "youngs_modulus_mpa": "e_mpa", "temp_c": "temp_c", "temperature_c": "temp_c", "temp": "temp_c",
+    "alpha": "alpha", "alpha_1e6": "alpha", "expansion_1e6_per_c": "alpha", "sh_mpa": "sh_mpa", "sh": "sh_mpa", "sc_mpa": "sc_mpa", "sc": "sc_mpa",
     "max_span": "max_span", "max_span_mm": "max_span", "span": "max_span", "max_support_span_mm": "max_span",
     "nps_min": "nps_min", "nps_max": "nps_max", "max_load_kn": "max_load_kn", "swl_kn": "max_load_kn", "load_kn": "max_load_kn", "rated_load_kn": "max_load_kn",
 }
@@ -470,6 +481,17 @@ def build_specs(tables: dict[str, list[dict]], source: str) -> tuple[dict[str, P
             continue
         s.supports.append(SupportRow(kind=kind, nps_min=lo or 0.0, nps_max=hi or 999.0, max_load_kn=load, code=r.get("code_c", ""),
                                      description=r.get("description", ""), weight_kg=_num(issues, "supports", i, r, "weight_kg")))
+    mats: dict[str, list] = {}
+    for i, r in enumerate(tables.get("materials", []), 2):
+        name = (r.get("material") or "").strip()
+        t_, e_, a_, sh_ = (_num(issues, "materials", i, r, k, True, positive=(k != "temp_c")) for k in ("temp_c", "e_mpa", "alpha", "sh_mpa"))
+        if not name or None in (t_, e_, a_, sh_):
+            if not name:
+                err("materials", i, "'material' is required")
+            continue
+        mats.setdefault(name.lower(), []).append(MaterialPoint(temp_c=t_, e_mpa=e_, alpha=a_, sh_mpa=sh_, sc_mpa=_num(issues, "materials", i, r, "sc_mpa")))
+    for s in specs.values():
+        s.material_data = sorted(mats.get(s.material.lower(), []), key=lambda p: p.temp_c) if s.material else []
     seen = set()
     for i, r in enumerate(tables.get("branches", []), 2):
         s = cls("branches", i, r)
@@ -549,6 +571,8 @@ def export_json(specs: dict[str, PipeSpec]) -> dict:
             out["valves"].append({"class": s.code, **v.model_dump()})
         for f in s.flanges:
             out["flanges"].append({"class": s.code, **f.model_dump()})
+        for mp in s.material_data:
+            out["materials"].append({"material": s.material, **mp.model_dump()})
         for sr in s.supports:
             out["supports"].append({"class": s.code, "kind": sr.kind, "nps_min": sr.nps_min, "nps_max": sr.nps_max, "max_load_kn": sr.max_load_kn,
                                     "code": sr.code, "description": sr.description, "weight_kg": sr.weight_kg})
