@@ -72,6 +72,59 @@ def _gap_midpoints(prj, routes, std, ln, items):
     return out
 
 
+def improve_network(prj: Project, routes: dict, std: Profile, net: list, log: list):
+    """Support-change loop for ONE network (see improve)."""
+    by = {l.id: l for l in prj.lines}
+    nets = analysis.networks(prj)
+    for it in range(std.stress_loop_max_iterations):
+        cur = _evaluate(prj, routes, std, net)
+        if cur is None:
+            break
+        bad = [l for l in net if _worst(cur, [l], std) > 1.0 and not l.supports_manual]
+        if not bad:
+            break
+        base = _worst(cur, net, std)
+        best = None
+        for ln in bad:
+            ls = cur.lines[ln.id]
+            items = _items(prj, ln.id)
+            saved = list(prj.supports)
+            cands = []
+            if ls.r_sus > 1.0 or ls.sag_mm > std.sag_limit_mm:
+                for p in _gap_midpoints(prj, routes, std, ln, items):
+                    cands.append((f"added a rest at {p / 1000:.1f} m (sustained stress / sag)", items + [(p, "rest", "STRESS: added to cut a span")]))
+            if ls.r_exp > 1.0 or (std.nozzle_force_limit_n or std.nozzle_moment_limit_nm):
+                guides = [(s, k, n) for s, k, n in items if k in ("guide", "riser_guide")]
+                anchors = [(s, k, n) for s, k, n in items if k == "anchor"]
+                ws = ls.worst_exp[0] if ls.worst_exp else 0.0
+                if anchors:
+                    cands.append(("released the anchor(s) to a guide", [(s, "guide" if k == "anchor" else k, ("STRESS: anchor released to guide" if k == "anchor" else n)) for s, k, n in items]))
+                    cands.append(("released the anchor(s) to a rest", [(s, "rest" if k == "anchor" else k, ("STRESS: anchor released" if k == "anchor" else n)) for s, k, n in items]))
+                if guides:
+                    near = min(guides, key=lambda g: abs(g[0] - ws))
+                    cands.append((f"released the guide nearest the highest stress ({near[0] / 1000:.1f} m)",
+                                  [(s, "rest" if (s, k, n) == near else k, ("STRESS: guide released" if (s, k, n) == near else n)) for s, k, n in items]))
+                    cands.append(("released all guides to rests", [(s, "rest" if k == "guide" else k, ("STRESS: guide released" if k == "guide" else n)) for s, k, n in items]))
+                if anchors or guides:
+                    cands.append(("released all anchors and guides (thermal growth free)", [(s, "rest" if k in ("anchor", "guide") else k, ("STRESS: restraint released" if k in ("anchor", "guide") else n)) for s, k, n in items]))
+            for desc, new_items in cands:
+                try:
+                    _apply(prj, routes, std, ln, new_items)
+                    r2 = _evaluate(prj, routes, std, net)
+                finally:
+                    prj.supports = list(saved)
+                if r2 is None:
+                    continue
+                w = _worst(r2, net, std)
+                if best is None or w < best[0]:
+                    best = (w, ln, desc, new_items)
+        if best is None or best[0] > base * 0.99:                    # nothing helps: stop and let QC report it
+            break
+        w, ln, desc, new_items = best
+        _apply(prj, routes, std, ln, new_items)
+        log.append({"network": net[0].id, "line": ln.id, "iteration": it + 1, "action": desc, "worst_before": round(float(base), 3), "worst_after": round(float(w), 3)})
+
+
 def improve(prj: Project, routes: dict, std: Profile, result: analysis.StressResult | None = None) -> tuple[analysis.StressResult, list]:
     """Returns (final result, action log)."""
     if not std.stress_enabled:
@@ -81,52 +134,6 @@ def improve(prj: Project, routes: dict, std: Profile, result: analysis.StressRes
     nets = analysis.networks(prj)
     by = {l.id: l for l in prj.lines}
     for net in nets:
-        for it in range(std.stress_loop_max_iterations):
-            cur = _evaluate(prj, routes, std, net)
-            if cur is None:
-                break
-            bad = [l for l in net if _worst(cur, [l], std) > 1.0 and not l.supports_manual]
-            if not bad:
-                break
-            base = _worst(cur, net, std)
-            best = None
-            for ln in bad:
-                ls = cur.lines[ln.id]
-                items = _items(prj, ln.id)
-                saved = list(prj.supports)
-                cands = []
-                if ls.r_sus > 1.0 or ls.sag_mm > std.sag_limit_mm:
-                    for p in _gap_midpoints(prj, routes, std, ln, items):
-                        cands.append((f"added a rest at {p / 1000:.1f} m (sustained stress / sag)", items + [(p, "rest", "STRESS: added to cut a span")]))
-                if ls.r_exp > 1.0 or (std.nozzle_force_limit_n or std.nozzle_moment_limit_nm):
-                    guides = [(s, k, n) for s, k, n in items if k in ("guide", "riser_guide")]
-                    anchors = [(s, k, n) for s, k, n in items if k == "anchor"]
-                    ws = ls.worst_exp[0] if ls.worst_exp else 0.0
-                    if anchors:
-                        cands.append(("released the anchor(s) to a guide", [(s, "guide" if k == "anchor" else k, ("STRESS: anchor released to guide" if k == "anchor" else n)) for s, k, n in items]))
-                        cands.append(("released the anchor(s) to a rest", [(s, "rest" if k == "anchor" else k, ("STRESS: anchor released" if k == "anchor" else n)) for s, k, n in items]))
-                    if guides:
-                        near = min(guides, key=lambda g: abs(g[0] - ws))
-                        cands.append((f"released the guide nearest the highest stress ({near[0] / 1000:.1f} m)",
-                                      [(s, "rest" if (s, k, n) == near else k, ("STRESS: guide released" if (s, k, n) == near else n)) for s, k, n in items]))
-                        cands.append(("released all guides to rests", [(s, "rest" if k == "guide" else k, ("STRESS: guide released" if k == "guide" else n)) for s, k, n in items]))
-                    if anchors or guides:
-                        cands.append(("released all anchors and guides (thermal growth free)", [(s, "rest" if k in ("anchor", "guide") else k, ("STRESS: restraint released" if k in ("anchor", "guide") else n)) for s, k, n in items]))
-                for desc, new_items in cands:
-                    try:
-                        _apply(prj, routes, std, ln, new_items)
-                        r2 = _evaluate(prj, routes, std, net)
-                    finally:
-                        prj.supports = list(saved)
-                    if r2 is None:
-                        continue
-                    w = _worst(r2, net, std)
-                    if best is None or w < best[0]:
-                        best = (w, ln, desc, new_items)
-            if best is None or best[0] > base * 0.99:                    # nothing helps: stop and let QC report it
-                break
-            w, ln, desc, new_items = best
-            _apply(prj, routes, std, ln, new_items)
-            log.append({"network": net[0].id, "line": ln.id, "iteration": it + 1, "action": desc, "worst_before": round(float(base), 3), "worst_after": round(float(w), 3)})
+        improve_network(prj, routes, std, net, log)
     final = analysis.analyze(prj, routes, std)
     return final, log

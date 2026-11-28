@@ -25,7 +25,7 @@ def scene_dict(prj: Project, routes: dict[str, Route], stamp: str, qc=None, bom=
                 sp_info = {"span": 0, "basis": ""}
             lines.append({"id": ln.id, "allow_span": round(sp_info["span"]), "span_basis": sp_info["basis"], "supports_manual": ln.supports_manual, "nps": ln.nps, "r": dm.r, "od": dm.od, "takeoff": dm.takeoff, "points": rt.points,
                           "from": ln.from_, "to": ln.to, "spec": ln.spec, "service": ln.service,
-                          "route": rt.note or "open routing",
+                          "route": rt.note or "open routing", "loops": rt.loops,
                           "valves": [[v, p] for v, p in rt.valve_positions]})
     steel = [{"id": n, "lo": lo, "hi": hi} for n, lo, hi in rackmod.boxes(prj)]
     sup = [{"id": s.id, "line": s.line, "kind": s.kind, "mounting": s.mounting, "p": s.pos, "h": s.height, "s": s.s,
@@ -47,7 +47,7 @@ def scene_dict(prj: Project, routes: dict[str, Route], stamp: str, qc=None, bom=
     d = {"name": prj.name, "stamp": stamp, "equipment": eq, "lines": lines, "steel": steel, "supports": sup,
          "rack": {"bay": prj.rack.bay, "active": prj.rack.active},
          "stress_log": (prj._stress[1] if prj._stress is not None else []), "stress_nozzles": (st.nozzles if st else []),
-         "stress_on": bool(st and st.lines), "autofix": prj.stress_autofix, "stress_external": (prj.stress_external or {}).get("source"),
+         "stress_on": bool(st and st.lines), "autofix": prj.stress_autofix, "autoloops": prj.stress_autoloops, "stress_external": (prj.stress_external or {}).get("source"),
          "failed": [{"id": k, "note": v.note} for k, v in routes.items() if v.status != "routed"]}
     if qc is not None:
         d["qc"] = json.loads(qc.model_dump_json())

@@ -143,9 +143,16 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
                     l.design_temp_c = None if op["temp"] in (None, "") else float(op["temp"])
                 if "pressure" in op:
                     l.design_pressure_bar = None if op["pressure"] in (None, "") else float(op["pressure"])
+        elif kind == "remove_loops":
+            ln = next((l for l in prj.lines if l.id == op["line"]), None)
+            if ln is None:
+                raise EditError(f"unknown line {op['line']}")
+            dirty.add(ln.id)                       # re-route from scratch; a loop is only added again if it is still needed
         elif kind == "set_stress":
             if "autofix" in op:
                 prj.stress_autofix = bool(op["autofix"])
+            if "autoloops" in op:
+                prj.stress_autoloops = bool(op["autoloops"])
             if "install_temp" in op:
                 prj.install_temp_c = float(op["install_temp"])
         elif kind == "reroute":

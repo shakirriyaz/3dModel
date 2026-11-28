@@ -174,8 +174,8 @@ def _beam_xs(prj: Project) -> list[float]:
     return [r.x0 + k * r.bay for k in range(nb + 1)]
 
 
-def _on_rack_leg(prj: Project, run: Run, s: float) -> Optional[float]:
-    """If s lies on the long straight run along the rack (on a tier, inside the lane) return that tier's z."""
+def _rack_xleg(prj: Project, run: Run, s: float) -> Optional[float]:
+    """If s lies on a long run ALONG the rack (on a tier, inside the lane) return that tier's z (supports there stand on beams)."""
     if run.rt.note != "rack" or not prj.rack.active:
         return None
     i = run.leg_of(s)
@@ -183,6 +183,23 @@ def _on_rack_leg(prj: Project, run: Run, s: float) -> Optional[float]:
     if abs(a[1] - b[1]) > 1 or abs(a[2] - b[2]) > 1 or abs(a[0] - b[0]) < prj.rack.bay:
         return None
     if a[2] in rackmod.tier_z(prj) and abs(a[1] - prj.rack.y_center) <= prj.rack.width / 2:
+        return a[2]
+    return None
+
+
+def _on_rack_leg(prj: Project, run: Run, s: float) -> Optional[float]:
+    """Tier z when s is on a rack run, or on a leg ACROSS the rack that lies right on a beam (an expansion loop leg on a rack):
+    such a leg is supported along its whole length."""
+    t = _rack_xleg(prj, run, s)
+    if t is not None:
+        return t
+    if run.rt.note != "rack" or not prj.rack.active:
+        return None
+    i = run.leg_of(s)
+    a, b = run.pts[i], run.pts[i + 1]
+    if abs(a[0] - b[0]) > 1 or abs(a[2] - b[2]) > 1 or a[2] not in rackmod.tier_z(prj):
+        return None
+    if abs(a[1] - b[1]) > 1 and any(abs(a[0] - bx) < 1.0 for bx in _beam_xs(prj)) and abs(a[1] - prj.rack.y_center) <= prj.rack.width / 2 + 1:
         return a[2]
     return None
 
@@ -209,19 +226,22 @@ def _stanchion_clear(prj, ln, pos, height, sec, routes, equip_boxes) -> bool:
 
 
 # ------------------------------------------------------------------ generation
-def generate(prj: Project, routes: dict[str, Route], std: Profile) -> list[Support]:
-    """Regenerate automatic supports for every routed line; keep manual supports on lines flagged supports_manual."""
+def generate(prj: Project, routes: dict[str, Route], std: Profile, only: set | None = None) -> list[Support]:
+    """Regenerate automatic supports for every routed line (or just the lines in `only`; the others keep theirs);
+    keep manual supports on lines flagged supports_manual."""
     if not std.supports_enabled:
         return [s for s in prj.supports if not s.auto]
     manual_by_line: dict[str, list[Support]] = {}
     for sp_ in prj.supports:
         if not sp_.auto:
             manual_by_line.setdefault(sp_.line, []).append(sp_)
-    out: list[Support] = []
+    out: list[Support] = [s for s in prj.supports if only is not None and s.line not in only]
     equip = [e.box() for e in prj.equipment]
     beams = _beam_xs(prj)
     n = 0
     for ln in prj.lines:
+        if only is not None and ln.id not in only:
+            continue
         rt = routes.get(ln.id)
         if rt is None or rt.status != "routed":
             continue
@@ -246,7 +266,7 @@ def generate(prj: Project, routes: dict[str, Route], std: Profile) -> list[Suppo
         def place(s, bias=0, vertical_ok=False, window=None):
             """Snap a wanted position to a legal one (free of fittings, on a rack beam when on the rack, clash-free).
             Horizontal pipe is preferred; bias=-1 looks toward the line start first, +1 toward the end."""
-            tier = _on_rack_leg(prj, run, s)
+            tier = _rack_xleg(prj, run, s)
             if tier is not None:
                 i = run.leg_of(s)
                 a, b = run.pts[i], run.pts[i + 1]
@@ -273,7 +293,7 @@ def generate(prj: Project, routes: dict[str, Route], std: Profile) -> list[Suppo
                         if win is not None and not (win[0] <= c <= win[1]):
                             continue
                         if (0 < c < run.L and run.free(c, tap_zones) and (allow_v or not run.vertical(c))
-                                and (not need_clear or clear_at(c)) and _on_rack_leg(prj, run, c) is None):
+                                and (not need_clear or clear_at(c)) and _rack_xleg(prj, run, c) is None):
                             if not need_clear and not clear_at(c):
                                 forced.add(round(c, 1))
                             return c
@@ -281,7 +301,7 @@ def generate(prj: Project, routes: dict[str, Route], std: Profile) -> list[Suppo
 
         def best_ok(c):
             """Spot for gap-filling: horizontal, clash-free stanchion, not on a rack run."""
-            return (not run.vertical(c)) and clear_at(c) and _on_rack_leg(prj, run, c) is None
+            return (not run.vertical(c)) and clear_at(c) and _rack_xleg(prj, run, c) is None
 
         S: list[float] = []
         forced: set[float] = set()
@@ -354,7 +374,7 @@ def generate(prj: Project, routes: dict[str, Route], std: Profile) -> list[Suppo
             lo, hi = todo[0]
             parts = max(2, math.ceil(run.eff(lo, hi) / allow))
             target = lo + (hi - lo) / parts
-            tier = _on_rack_leg(prj, run, (lo + hi) / 2)
+            tier = _rack_xleg(prj, run, (lo + hi) / 2)
             p = None
             if tier is not None:
                 # farthest beam that keeps the span; no beam fits -> an off-beam support that needs an extra rack beam

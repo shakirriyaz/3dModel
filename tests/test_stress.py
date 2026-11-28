@@ -15,10 +15,12 @@ EX = os.path.join(os.path.dirname(__file__), "..", "examples")
 STD = get_profile("generic")
 
 
-def hot(name, temp=250.0, pressure=20.0, autofix=True):
+def hot(name, temp=250.0, pressure=20.0, autofix=True, autoloops=False):
+    """autoloops defaults to False here: these tests cover the support-change loop; expansion loops are tested in test_flex.py."""
     prj = load_project(f"{EX}/{name}")
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.stress_autofix = autofix
+    prj.stress_autoloops = autoloops
     for l in prj.lines:
         l.spec, l.design_temp_c, l.design_pressure_bar = "A1", temp, pressure
     return prj
@@ -97,6 +99,7 @@ def straight_project(temp):
         lines=[Line(id="S1", **{"from": "A.N1"}, to="B.N2", nps=4.0, spec="A1", design_temp_c=temp, design_pressure_bar=0.0)])
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.rack.enabled = False
+    prj.stress_autoloops = False                    # this is the physics benchmark: keep the pipe straight
     return prj
 
 
@@ -287,6 +290,7 @@ def test_reports_and_scene(tmp_path):
 
 def test_editing_conditions_and_autofix(tmp_path):
     run(load_project(f"{EX}/three_units_rack.json"), str(tmp_path / "out"))
+    editing.edit_dir(str(tmp_path / "out"), [{"op": "set_stress", "autoloops": False}])
     out = editing.edit_dir(str(tmp_path / "out"), [{"op": "set_conditions_all", "temp": 250, "pressure": 20}])
     assert out["rerouted"] == [] and out["status"] == "FAILED"                            # thermal case switched on -> real stress failures
     p, _ = editing.load_state(str(tmp_path / "out"))

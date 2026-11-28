@@ -112,6 +112,7 @@ class Project(BaseModel):
     spec_source: dict = {}                   # {name, sha1, imported_at, warnings: [...]}
     supports: list[Support] = []
     install_temp_c: float = 20.0
+    stress_autoloops: bool = True            # when supports cannot fix an expansion overstress, re-route the line with an expansion loop
     stress_autofix: bool = True              # remediation loop adjusts auto supports when stress checks fail
     stress_external: dict = {}               # imported results from an external stress tool (CAESAR II, AutoPIPE, ...)
     drawing: DrawingStandard = DrawingStandard()   # isometric / GA drawing standard (title block, sheet, conventions)
@@ -141,6 +142,7 @@ class Route(BaseModel):
     points: list[Vec] = []
     valve_positions: list[tuple[str, Vec]] = []
     note: str = ""
+    loops: list[dict] = []                 # automatic expansion loops added to this route (see stress/flex.py)
 
 
 class QCItem(BaseModel):

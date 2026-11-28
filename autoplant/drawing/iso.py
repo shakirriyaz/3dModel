@@ -92,6 +92,8 @@ def build_iso(prj: Project, ln, rt: Route, std: DrawingStandard, ok: bool, stamp
         rx = x1 - rc_w + 2
         over = [s["tag"] for s in fab["spools"] if s.get("over_limit")]
         extra = ([f"SPOOL {', '.join(over)} EXCEEDS {std.spool_max_length:.0f} MM - NO FEASIBLE FIELD WELD LOCATION (CHECK ROUTING)."] if over else [])
+        for lp in getattr(rt, "loops", []):
+            extra.append(f"EXPANSION LOOP ADDED FOR THERMAL FLEXIBILITY (LEG {lp['leg_mm']:.0f} MM, WIDTH {lp['width_mm']:.0f} MM). DO NOT SHORTEN.")
         yb = titleblock.notes_block(sh, std, rx, y1 - 2, rc_w - 5, extra)
         w_rows = [[w["tag"], "FIELD" if w["field"] else "SHOP", w["joint"], w["size"]] for w in fab["welds"]]
         yb, _ = titleblock.table(sh, std, rx, yb - 3, ["WELD", "TYPE", "JOINT", "SIZE"], [14, 14, 40, 14], w_rows, title="WELD LIST", row_h=4.4,

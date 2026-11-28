@@ -94,6 +94,16 @@ the loop by itself, and **(2) import of results from your real stress tool** so 
   throughout. **Not modelled / not claimed**: occasional (wind, seismic), hydrotest, surge, fatigue/cycles beyond the `f` factor, support friction and gaps, nozzle/equipment
   flexibility and growth (equipment is a rigid anchor), spring hangers and snubbers, soil/buried pipe. This is screening for supports and flexibility, **not a certified stress analysis**.
 
+## Automatic expansion loops (re-routing for flexibility)
+After supports and the stress loop, any line still over its expansion allowable gets an expansion loop in its routing
+(`autoplant/stress/flex.py`). A loop is inserted into a straight horizontal leg: out by L, across by W, back by L (adds 2L of pipe).
+* L is sized from the guided-cantilever formula and grown (1.0-3.0x) until the line passes; at most 2 loops per line.
+* Candidates: up, sideways (either side) or down; on the pipe rack the loop sits sideways/up within the lane and both loop legs land on beams, so supports fit with no extra steel.
+* Each candidate is checked for clashes (grade, equipment, steel, other pipes, itself), valve/tap zones and minimum leg lengths; supports are regenerated for that line and the whole network is re-analysed. A loop is kept only if the line passes and no other line gets worse.
+* If nothing fits, the line stays failing and a note gives the recommended leg length so the engineer can make room.
+* Lines with manual supports are never changed. Switch off with the Stress tab button or `{"op":"set_stress","autoloops":false}`; `{"op":"remove_loops","line":"L-008"}` re-routes one line. Loops are saved with the model and shown as a note on the isometric.
+* Limits: horizontal straight legs only, rigid nozzle assumption, preliminary analysis (see stress limits above).
+
 ## Drawings and the drawing standard
 ```bash
 autoplant plant.xml -o out --outputs iso_pdf,iso_svg,iso_dxf,ga_pdf,ga_dxf --drawing-standard my_standard.json
@@ -160,6 +170,6 @@ Without it, STEP is skipped with a clear message; everything else still runs.
 ## Roadmap
 1. Your real piping classes through the importer (the sample is only a template); in-app spec editor.
 2. Reference-deliverable matching: drawing/isometric/BOM formats to your (E3D) standard.
-3. Spring hangers / snubbers, occasional and hydrotest cases, equipment nozzle allowables (API 610 / vendor), automatic expansion loops (re-routing for flexibility), support-steel design, spool-per-sheet fabrication drawings.
+3. Spring hangers / snubbers, occasional and hydrotest cases, equipment nozzle allowables (API 610 / vendor), support-steel design, spool-per-sheet fabrication drawings.
 4. Validate on a real project: your P&ID, line list, spec, equipment data and an engineer-built 3D model to compare against.
 5. P&ID PDF/DWG recognition into DEXPI (public datasets: NORA, PID2Graph).
