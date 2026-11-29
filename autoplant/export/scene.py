@@ -30,12 +30,13 @@ def scene_dict(prj: Project, routes: dict[str, Route], stamp: str, qc=None, bom=
     steel = [{"id": n, "lo": lo, "hi": hi} for n, lo, hi in rackmod.boxes(prj)]
     sup = [{"id": s.id, "line": s.line, "kind": s.kind, "mounting": s.mounting, "p": s.pos, "h": s.height, "s": s.s,
             "load_op": s.load_op_n, "load_hydro": s.load_hydro_n, "lateral": s.lateral_n, "code": s.code, "desc": s.description,
-            "auto": s.auto, "note": s.note} for s in prj.supports]
+            "auto": s.auto, "note": s.note, "hot": s.hot_load_n, "cold": s.cold_load_n, "rate": s.spring_rate_n_mm, "travel": s.travel_mm,
+            "axis": s.axis, "capacity": s.capacity_n} for s in prj.supports]
     st = prj._stress[0] if prj._stress is not None else None
     for l_ in lines:
         ls = st.lines.get(l_["id"]) if st else None
         if ls is not None and not ls.note:
-            l_["stress"] = {"r_sus": round(float(ls.r_sus), 3), "r_exp": round(float(ls.r_exp), 3), "sag": round(float(ls.sag_mm), 2), "ok": bool(ls.ok), "temp": ls.temp_c,
+            l_["stress"] = {"r_sus": round(float(ls.r_sus), 3), "r_exp": round(float(ls.r_exp), 3), "r_occ": round(float(ls.r_occ), 3), "sag": round(float(ls.sag_mm), 2), "ok": bool(ls.ok), "temp": ls.temp_c,
                             "nodes": [{"p": list(n.p), "r": round(float(max(n.r_sus, n.r_exp)), 3), "d": list(n.disp)} for n in ls.nodes]}
         l_["design_temp"] = next((x.design_temp_c for x in prj.lines if x.id == l_["id"]), None)
         l_["design_pressure"] = next((x.design_pressure_bar for x in prj.lines if x.id == l_["id"]), None)
@@ -43,11 +44,11 @@ def scene_dict(prj: Project, routes: dict[str, Route], stamp: str, qc=None, bom=
         for s_ in sup:
             v = st.supports.get(s_["id"])
             if v:
-                s_["stress"] = {"fz_sus": round(v["fz_sus"]), "fz_ope": round(v["fz_ope"]), "lat_ope": round(v["lateral_ope"]), "lift": bool(v["lift_off"])}
+                s_["stress"] = {"fz_sus": round(v["fz_sus"]), "fz_ope": round(v["fz_ope"]), "lat_ope": round(v["lateral_ope"]), "lift": bool(v["lift_off"]), "occ": round(v.get("occ_load_n", 0.0)), "travel_axis": round(v.get("travel_axis_mm", 0.0), 1)}
     d = {"name": prj.name, "stamp": stamp, "equipment": eq, "lines": lines, "steel": steel, "supports": sup,
          "rack": {"bay": prj.rack.bay, "active": prj.rack.active},
          "stress_log": (prj._stress[1] if prj._stress is not None else []), "stress_nozzles": (st.nozzles if st else []),
-         "stress_on": bool(st and st.lines), "autofix": prj.stress_autofix, "autoloops": prj.stress_autoloops, "stress_external": (prj.stress_external or {}).get("source"),
+         "stress_on": bool(st and st.lines), "autofix": prj.stress_autofix, "autoloops": prj.stress_autoloops, "springs_auto": prj.springs_auto, "snubbers_auto": prj.snubbers_auto, "seismic_g": prj.seismic_g, "psv_thrust": prj.psv_thrust, "stress_external": (prj.stress_external or {}).get("source"),
          "failed": [{"id": k, "note": v.note} for k, v in routes.items() if v.status != "routed"]}
     if qc is not None:
         d["qc"] = json.loads(qc.model_dump_json())
@@ -105,7 +106,7 @@ function draw(){cv.width=innerWidth;cv.height=innerHeight;ctx.clearRect(0,0,cv.w
   const c=pr([(e.lo[0]+e.hi[0])/2,(e.lo[1]+e.hi[1])/2,e.hi[2]]);ctx.fillStyle='#cde';ctx.fillText(e.id,c[0]-12,c[1]-6);
   e.nozzles.forEach(n=>{const p=pr(n.p);ctx.fillStyle='#fff';ctx.fillRect(p[0]-2,p[1]-2,4,4);});});
  (D.steel||[]).forEach(e=>box(e.lo,e.hi,'#6b7a8f'));
- (D.supports||[]).forEach(s=>{const c={rest:'#7ddc7d',guide:'#ffd54f',anchor:'#ff6b6b',riser_guide:'#4dd0e1',hanger:'#ce93d8'}[s.kind]||'#7ddc7d';if(s.h>0&&(s.mounting==='stanchion'||s.mounting==='rack_beam'))line([s.p[0],s.p[1],s.p[2]-s.h],s.p,'#889',1);marker3(s.p,c);});
+ (D.supports||[]).forEach(s=>{const c={rest:'#7ddc7d',guide:'#ffd54f',anchor:'#ff6b6b',riser_guide:'#4dd0e1',hanger:'#ce93d8',spring:'#66bb6a',constant:'#26a69a',snubber:'#ec407a'}[s.kind]||'#7ddc7d';if(s.h>0&&(s.mounting==='stanchion'||s.mounting==='rack_beam'))line([s.p[0],s.p[1],s.p[2]-s.h],s.p,'#889',1);marker3(s.p,c);});
  const segs=[];D.lines.forEach((l,i)=>{for(let k=0;k<l.points.length-1;k++){const a=l.points[k],b=l.points[k+1];segs.push({a,b,l,i,d:(pr(a)[2]+pr(b)[2])/2});}});
  segs.sort((p,q)=>q.d-p.d);
  segs.forEach(s=>{const sc=pr(s.a)[3];line(s.a,s.b,colors[s.i%8],Math.max(2,s.l.r*2*sc));});

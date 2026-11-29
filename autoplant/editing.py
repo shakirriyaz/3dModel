@@ -52,11 +52,14 @@ def _support_op(prj, op):
     ln.supports_manual = True
     if kind == "add_support":
         k = op.get("kind", "rest")
-        if k not in ("rest", "guide", "anchor", "riser_guide", "hanger"):
+        if k not in ("rest", "guide", "anchor", "riser_guide", "hanger", "spring", "constant", "snubber"):
             raise EditError(f"unknown support kind {k!r}")
         if float(op["s"]) <= 0:
             raise EditError("support position s must be > 0 mm from the line start")
-        prj.supports.append(Support(id="NEW", line=ln.id, s=float(op["s"]), pos=(0, 0, 0), kind=k, auto=False))
+        axis = str(op.get("axis", "")).lower()
+        if k == "snubber" and axis not in ("x", "y", "z"):
+            raise EditError("a snubber needs axis x, y or z (global direction it restrains)")
+        prj.supports.append(Support(id="NEW", line=ln.id, s=float(op["s"]), pos=(0, 0, 0), kind=k, auto=False, axis=axis if k == "snubber" else ""))
     elif kind == "move_support":
         if float(op["s"]) <= 0:
             raise EditError("support position s must be > 0 mm from the line start")
@@ -155,6 +158,15 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
                 prj.stress_autoloops = bool(op["autoloops"])
             if "install_temp" in op:
                 prj.install_temp_c = float(op["install_temp"])
+        elif kind == "set_dynamic":
+            if "seismic_g" in op:
+                g = float(op["seismic_g"])
+                if g < 0 or g > 3:
+                    raise EditError("seismic_g must be between 0 and 3 (g)")
+                prj.seismic_g = g
+            for key, attr in (("psv_thrust", "psv_thrust"), ("springs", "springs_auto"), ("snubbers", "snubbers_auto")):
+                if key in op:
+                    setattr(prj, attr, bool(op[key]))
         elif kind == "reroute":
             dirty.add(op["id"])
         elif kind == "set_nozzle":

@@ -57,6 +57,16 @@ class Profile(BaseModel):
     nozzle_force_limit_n: Optional[float] = None     # resultant force limit per nozzle (set from your equipment vendor / API 610 basis)
     nozzle_moment_limit_nm: Optional[float] = None
     stress_loop_max_iterations: int = 8
+    # --- spring / constant supports and dynamic restraints (PLACEHOLDER defaults)
+    spring_variability_limit: float = 0.25           # above this a constant-effort support is selected (common practice, MSS SP-58 style)
+    spring_travel_margin: float = 1.2                # selected spring must cover this x the calculated travel
+    spring_min_travel_mm: float = 5.0                # below this a rigid rest is fine
+    spring_min_hot_load_n: float = 1000.0            # lighter points keep a rigid rest (a spring would be absurd for the load)
+    occasional_factor: float = 1.33                  # SL + SOCC <= k Sh  (B31.3 302.3.6, events < 10 % of the time)
+    seismic_vertical_ratio: float = 0.667            # vertical / horizontal seismic acceleration
+    psv_dynamic_factor: float = 2.0                  # dynamic load factor on the relief-valve thrust
+    snubber_stroke_mm: float = 100.0                 # free movement of the snubber each way; thermal travel must stay within 80 % of it
+    snubber_max_per_line: int = 4
 
 
 PROFILES = {

@@ -86,7 +86,7 @@ class Support(BaseModel):
     line: str
     s: float
     pos: Vec
-    kind: Literal["rest", "guide", "anchor", "riser_guide", "hanger"] = "rest"
+    kind: Literal["rest", "guide", "anchor", "riser_guide", "hanger", "spring", "constant", "snubber"] = "rest"
     mounting: str = "stanchion"          # rack_beam | stanchion | sleeper | needs_steel
     height: float = 0.0                  # stanchion height, grade to pipe underside (mm)
     load_op_n: float = 0.0               # preliminary vertical load, operating (N)
@@ -97,6 +97,16 @@ class Support(BaseModel):
     weight_kg: float = 0.0
     auto: bool = True
     note: str = ""
+    # spring (variable) / constant-effort supports - designed by autoplant.stress.springs
+    hot_load_n: float = 0.0              # support force in the operating (hot) position
+    cold_load_n: float = 0.0             # installed (cold) setting
+    spring_rate_n_mm: float = 0.0
+    travel_mm: float = 0.0               # vertical thermal movement of the pipe at the support (+ up)
+    variability: float = 0.0             # spring rate x travel / hot load
+    # snubber (dynamic restraint: free for slow thermal movement, rigid for seismic / relief-valve thrust)
+    axis: str = ""                       # global restraint direction: x | y | z
+    capacity_n: float = 0.0
+    stroke_mm: float = 0.0
 
 
 class Project(BaseModel):
@@ -113,6 +123,10 @@ class Project(BaseModel):
     supports: list[Support] = []
     install_temp_c: float = 20.0
     stress_autoloops: bool = True            # when supports cannot fix an expansion overstress, re-route the line with an expansion loop
+    springs_auto: bool = True               # lift-off / nozzle-load problems are solved with spring or constant supports
+    snubbers_auto: bool = True              # occasional-load overstress is solved with snubbers
+    seismic_g: float = 0.0                  # static-equivalent horizontal seismic acceleration (g); 0 = not evaluated
+    psv_thrust: bool = False                # evaluate relief-valve discharge thrust (screening estimate) on lines with relief valves ending open
     stress_autofix: bool = True              # remediation loop adjusts auto supports when stress checks fail
     stress_external: dict = {}               # imported results from an external stress tool (CAESAR II, AutoPIPE, ...)
     drawing: DrawingStandard = DrawingStandard()   # isometric / GA drawing standard (title block, sheet, conventions)

@@ -14,7 +14,7 @@ def _worst(res: analysis.StressResult, lines: list, std: Profile) -> float:
         ls = res.lines.get(l.id)
         if ls is None:
             continue
-        w = max(w, ls.r_sus, ls.r_exp, ls.sag_mm / std.sag_limit_mm if std.sag_limit_mm else 0.0)
+        w = max(w, ls.r_sus, ls.r_exp, ls.r_occ, ls.sag_mm / std.sag_limit_mm if std.sag_limit_mm else 0.0)
     for n in res.nozzles:
         if n["line"] in {l.id for l in lines}:
             if std.nozzle_force_limit_n:
@@ -25,12 +25,13 @@ def _worst(res: analysis.StressResult, lines: list, std: Profile) -> float:
 
 
 def _items(prj: Project, lid: str) -> list:
-    return [(s.s, s.kind, "") for s in sorted([s for s in prj.supports if s.line == lid], key=lambda s: s.s)]
+    return [(s.s, s.kind, "") for s in sorted([s for s in prj.supports if s.line == lid and s.kind != "snubber"], key=lambda s: s.s)]
 
 
 def _apply(prj: Project, routes: dict, std: Profile, ln, items: list):
     new = sup.rebuild_line(prj, routes, std, ln, items)
-    prj.supports = [s for s in prj.supports if s.line != ln.id] + new
+    keep = [s for s in prj.supports if s.line == ln.id and s.kind == "snubber"]
+    prj.supports = [s for s in prj.supports if s.line != ln.id] + new + keep
 
 
 def _network_of(nets, lid):
@@ -44,7 +45,7 @@ def _evaluate(prj, routes, std, net):
     except ValueError:
         return None
     for ls in res.lines.values():
-        ls.ok = ls.r_sus <= 1.0 and ls.r_exp <= 1.0 and ls.sag_mm <= std.sag_limit_mm + 1e-6
+        ls.ok = ls.r_sus <= 1.0 and ls.r_exp <= 1.0 and ls.r_occ <= 1.0 and ls.sag_mm <= std.sag_limit_mm + 1e-6
     return res
 
 

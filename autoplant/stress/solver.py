@@ -17,6 +17,8 @@ class Elem:
     kflex: float = 1.0       # flexibility factor: bending stiffness is divided by this (elbows)
     w_down: float = 0.0      # distributed weight load, N/mm, acting in -Z
     eps_th: float = 0.0      # free thermal strain (alpha * dT)
+    w_x: float = 0.0         # distributed horizontal load (inertia / seismic), N/mm, global +X
+    w_y: float = 0.0         # same, global +Y
 
     @property
     def J(self):
@@ -33,6 +35,9 @@ class Restraint:
     fixed: tuple = (True,) * 6          # which DOFs are held (ux,uy,uz,rx,ry,rz)
     unilateral_z: bool = False          # DOF z only pushes up (rest): released when the pipe lifts off
     tag: str = ""
+    spring: bool = False                # vertical spring / constant-effort support: pushes up with  preload - k * u_z
+    k: float = 0.0                      # spring rate (N/mm); 0 = constant-effort support
+    preload: float = 0.0                # force on the pipe at u_z = 0 (N, up)
 
 
 @dataclass
@@ -95,7 +100,7 @@ def _T(R):
 def _fixed_end_local(el: Elem, R, L):
     """Equivalent nodal loads (local) of weight + free thermal strain."""
     f = np.zeros(12)
-    q = R @ np.array([0.0, 0.0, -el.w_down])          # distributed load in local axes
+    q = R @ np.array([el.w_x, el.w_y, -el.w_down])    # distributed load in local axes
     f[0] += q[0] * L / 2
     f[6] += q[0] * L / 2
     f[1] += q[1] * L / 2
@@ -112,7 +117,9 @@ def _fixed_end_local(el: Elem, R, L):
     return f
 
 
-def solve(fr: Frame, weight=True, thermal=True, max_iter=40) -> Result:
+def solve(fr: Frame, weight=True, thermal=True, max_iter=40, accel=(0.0, 0.0, 0.0), extra=None) -> Result:
+    """accel = (ax, ay, az) in g: inertial (static-equivalent seismic) loads on all weight - horizontal ax/ay, az added to the weight factor.
+    extra = {node: 6-vector} additional nodal loads (e.g. relief-valve thrust)."""
     n = len(fr.nodes)
     nd = 6 * n
     K = np.zeros((nd, nd))
@@ -124,12 +131,26 @@ def solve(fr: Frame, weight=True, thermal=True, max_iter=40) -> Result:
         T = _T(R)
         idx = list(range(6 * el.n1, 6 * el.n1 + 6)) + list(range(6 * el.n2, 6 * el.n2 + 6))
         K[np.ix_(idx, idx)] += T.T @ ke @ T
-        e2 = Elem(el.n1, el.n2, el.E, el.A, el.I, el.nu, el.kflex, el.w_down if weight else 0.0, el.eps_th if thermal else 0.0)
+        wd = el.w_down if weight else 0.0
+        e2 = Elem(el.n1, el.n2, el.E, el.A, el.I, el.nu, el.kflex, wd * (1.0 + accel[2]), el.eps_th if thermal else 0.0, wd * accel[0], wd * accel[1])
         fe = _fixed_end_local(e2, R, L)
         F[idx] += T.T @ fe
         Rm.append(R), Ls.append(L), kes.append(ke), feqs.append(fe)
     for node, v in fr.loads.items():
+        v = np.asarray(v, float)
+        F[6 * node:6 * node + 6] += v
+        if any(accel):
+            W = -v[2]
+            F[6 * node] += accel[0] * W
+            F[6 * node + 1] += accel[1] * W
+            F[6 * node + 2] += v[2] * accel[2]
+    for node, v in (extra or {}).items():
         F[6 * node:6 * node + 6] += np.asarray(v, float)
+    Kb, Fb = K.copy(), F.copy()                                  # without springs (reactions are computed against these)
+    springs = [(i, r) for i, r in enumerate(fr.restraints) if r.spring]
+    for i, r in springs:
+        K[6 * r.node + 2, 6 * r.node + 2] += r.k
+        F[6 * r.node + 2] += r.preload
     # restraints: bilateral ones always hold; unilateral rests hold only while they push up
     active = {i: True for i, r in enumerate(fr.restraints)}
     it = 0
@@ -150,7 +171,9 @@ def solve(fr: Frame, weight=True, thermal=True, max_iter=40) -> Result:
             except np.linalg.LinAlgError as e:
                 raise ValueError("pipe model is unstable (insufficient restraints)") from e
         # equilibrium at a held DOF: K u = F + R  ->  support force on the pipe R = K u - F (positive z = pushes up)
-        sup = K @ u - F
+        sup = Kb @ u - Fb
+        for _, r in springs:
+            sup[6 * r.node + 2] -= r.preload - r.k * u[6 * r.node + 2]
         changed = False
         for i, r in enumerate(fr.restraints):
             if not r.unilateral_z:
@@ -165,9 +188,14 @@ def solve(fr: Frame, weight=True, thermal=True, max_iter=40) -> Result:
         if not changed:
             break
     reactions = {}
-    sup = K @ u - F
+    sup = Kb @ u - Fb
+    for _, r in springs:
+        sup[6 * r.node + 2] -= r.preload - r.k * u[6 * r.node + 2]
     for i, r in enumerate(fr.restraints):
-        reactions[i] = sup[6 * r.node:6 * r.node + 6].copy() if active[i] else np.zeros(6)
+        if r.spring:
+            reactions[i] = np.array([0.0, 0.0, r.preload - r.k * u[6 * r.node + 2], 0.0, 0.0, 0.0])
+        else:
+            reactions[i] = sup[6 * r.node:6 * r.node + 6].copy() if active[i] else np.zeros(6)
     end_forces = []
     for el, R, ke, fe in zip(fr.elems, Rm, kes, feqs):
         T = _T(R)

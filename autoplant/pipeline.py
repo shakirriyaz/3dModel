@@ -41,10 +41,15 @@ def build_model(prj: Project, standard: str | None = None, keep: dict | None = N
         log = []
         if prj.stress_autofix:
             sres, log = st_loop.improve(prj, routes, std, sres)
+        from .stress import springs as st_springs, dynamic as st_dyn
+        n0 = len(log)
+        sres = st_springs.auto_springs(prj, routes, std, sres, log)
         if prj.stress_autoloops and any(ls.r_exp > 1.0 for ls in sres.lines.values()):
             from .stress import flex as st_flex
             sres, log2 = st_flex.add_loops(prj, routes, std, sres, log)
             log = log + log2
+            sres = st_springs.auto_springs(prj, routes, std, sres, log)
+        sres = st_dyn.auto_snubbers(prj, routes, std, sres, log)
         unmatched = st_external.apply_loads(prj)
         if unmatched:
             prj.notes = [n for n in prj.notes if not n.startswith("external stress results")]

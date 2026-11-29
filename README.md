@@ -104,6 +104,19 @@ After supports and the stress loop, any line still over its expansion allowable 
 * Lines with manual supports are never changed. Switch off with the Stress tab button or `{"op":"set_stress","autoloops":false}`; `{"op":"remove_loops","line":"L-008"}` re-routes one line. Loops are saved with the model and shown as a note on the isometric.
 * Limits: horizontal straight legs only, rigid nozzle assumption, preliminary analysis (see stress limits above).
 
+## Spring hangers, constant supports and snubbers
+**Springs / constant-effort supports** (`autoplant/stress/springs.py`)
+* Where: rests that lift off when the line is hot (the pipe rises away from them) and, when nozzle limits are set, the rest closest to an overloaded nozzle. A change is kept only if the network does not get worse (lift-off) or gets better (nozzle load). Manual lines are never touched; you can also place one by hand (`add_support` kind `spring` / `constant`).
+* Design (two passes, as stress tools do): hot load = reaction of a rigid support under weight; travel = vertical thermal movement with that support replaced by the hot load as a constant force; cold (installed) load = hot + rate x travel. Then a variable spring is chosen whose load range covers both loads, travel capacity >= 1.2 x travel and variability (rate x travel / hot load) <= 25 %; otherwise a constant-effort support. Points that carry < 1 kN or move < 5 mm stay rigid rests (and say so in the support's note).
+* The solver models the support as `preload - k x u` (spring) or a constant force; the sustained case uses the hot load, the operating case the real spring.
+* The catalogue is a **generic parametric series**, not any manufacturer's data - replace `VARIABLE/CONSTANT` in `springs.py` with your vendor's table before ordering. The supports schedule, PCF, scene, GA/isometric symbols and stress report carry hot / cold load, rate and travel.
+
+**Occasional loads and snubbers** (`autoplant/stress/dynamic.py`) - off by default, set `seismic_g` and / or `psv_thrust` (Stress tab: *Seismic g...*, *PSV thrust*, or op `set_dynamic`)
+* Cases: static-equivalent seismic (horizontal +-X and +-Y at the given g, plus a vertical share of `seismic_vertical_ratio`) on pipe, content, insulation and valve weights; screening relief-valve thrust on lines that end open and have a relief valve (F = DLF x 1.26 x P_abs x A, DLF 2 - a placeholder, replace it with your relief-system calculation).
+* Check: sustained + occasional stress <= 1.33 x Sh at every node (B31.3 302.3.6 style), nozzle limits x 1.33.
+* Snubbers are free for slow thermal growth and rigid in the occasional cases; static results are unchanged by them (tested). For each failing line the tool tries a snubber (X or Y) at the supports nearest the worst node, keeps the one that reduces the worst ratio most, up to 4 per line, and rejects any whose thermal movement along its axis exceeds 80 % of its stroke. On the rack a snubber sits only at a beam. Size comes from the load (generic series 3-250 kN, placeholder); QC reports idle snubbers, binding, over-capacity and snubbers that need steel not in the model.
+* Not covered: dynamic (response-spectrum / time-history) analysis, wind, water hammer, user-defined load cases, vertical snubbers, spring hangers hung from overhead steel (springs are base-mounted, like rests).
+
 ## Drawings and the drawing standard
 ```bash
 autoplant plant.xml -o out --outputs iso_pdf,iso_svg,iso_dxf,ga_pdf,ga_dxf --drawing-standard my_standard.json
@@ -161,7 +174,7 @@ Without it, STEP is skipped with a clear message; everything else still runs.
   reference deliverable set from a past project. Nothing here copies AVEVA code, formats, icons or screens (clean-room).
 * P&ID files rarely contain equipment sizes, line lengths or supports, so sizes/geometry are **assumed** (flagged as QC warnings).
   Pipe size from the P&ID is used when present, otherwise NPS 4 (warned); branch sizes are assumed.
-* No structural design beyond a generic stanchion/rack, HVAC, cable trays, stress analysis (supports use preliminary loads; no thermal/spring-hanger design; valve weights are estimated unless your spec gives them), or P&ID PDF/DWG recognition yet.
+* No structural design beyond a generic stanchion/rack, HVAC, cable trays, a full stress analysis (supports use preliminary loads; spring/snubber catalogues are generic; valve weights are estimated unless your spec gives them), or P&ID PDF/DWG recognition yet.
 * Pipe-rack: one straight rack along X, pipes up to ~NPS 14; rack steel is geometry only (no loads/sizing).
 * Spec import reads our open table format. It does **not** read AVEVA's proprietary spec databases (no reverse engineering) - export your spec to CSV/Excel in this layout. Not yet modelled: pressure-temperature rating checks, spec breaks inside a line, tee run/branch dimensions unless you supply them, per-class support/vent/drain rules.
 * Auth is simple (scrypt passwords, session tokens, roles). Put it behind HTTPS and your SSO/reverse proxy for real use.
@@ -170,6 +183,6 @@ Without it, STEP is skipped with a clear message; everything else still runs.
 ## Roadmap
 1. Your real piping classes through the importer (the sample is only a template); in-app spec editor.
 2. Reference-deliverable matching: drawing/isometric/BOM formats to your (E3D) standard.
-3. Spring hangers / snubbers, occasional and hydrotest cases, equipment nozzle allowables (API 610 / vendor), support-steel design, spool-per-sheet fabrication drawings.
+3. Hydrotest and wind cases, response-spectrum / transient dynamics, equipment nozzle allowables (API 610 / vendor), support-steel design, spool-per-sheet fabrication drawings.
 4. Validate on a real project: your P&ID, line list, spec, equipment data and an engineer-built 3D model to compare against.
 5. P&ID PDF/DWG recognition into DEXPI (public datasets: NORA, PID2Graph).

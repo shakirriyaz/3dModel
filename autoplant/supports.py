@@ -232,7 +232,12 @@ def generate(prj: Project, routes: dict[str, Route], std: Profile, only: set | N
     if not std.supports_enabled:
         return [s for s in prj.supports if not s.auto]
     manual_by_line: dict[str, list[Support]] = {}
+    snub_keep: list[Support] = []
     for sp_ in prj.supports:
+        if sp_.kind == "snubber":
+            if not sp_.auto and (only is None or sp_.line in only):
+                snub_keep.append(sp_)                               # hand-placed snubbers survive a rebuild; automatic ones are re-derived from the occasional analysis
+            continue
         if not sp_.auto:
             manual_by_line.setdefault(sp_.line, []).append(sp_)
     out: list[Support] = [s for s in prj.supports if only is not None and s.line not in only]
@@ -454,6 +459,7 @@ def generate(prj: Project, routes: dict[str, Route], std: Profile, only: set | N
             kinds = [m.kind for m in man]
         out.extend(_finalize_line(prj, ln, rt, std, run, S, kinds, forced, offbeam, stool))
     _select_catalogue(prj, out)
+    out.extend(snub_keep)
     return out
 
 
@@ -556,7 +562,7 @@ def _select_catalogue(prj: Project, sups: list[Support]):
     by = {l.id: l for l in prj.lines}
     for s in sups:
         ln = by.get(s.line)
-        if ln is None:
+        if ln is None or s.kind in ("spring", "constant", "snubber"):
             continue
         placement = s.note if s.note.startswith(("VALVE STOOL", "ADD INTERMEDIATE")) else ""
         load_note = ""
@@ -601,7 +607,8 @@ def check(prj: Project, routes: dict[str, Route], std: Profile) -> list[QCItem]:
         run = Run(prj, ln, rt, std)
         info = allowable_span(prj, ln, std)
         allow = info["span"]
-        sups = sorted(by_line.get(ln.id, []), key=lambda s: s.s)
+        all_sups = by_line.get(ln.id, [])
+        sups = sorted([s for s in all_sups if s.kind != "snubber"], key=lambda s: s.s)
         if not sups:
             if run.L > 0.5 * allow:
                 add("support_missing", "error", ln.id, f"line is {run.L / 1000:.1f} m long and has no supports (allowable span {allow / 1000:.1f} m)")
@@ -633,7 +640,7 @@ def check(prj: Project, routes: dict[str, Route], std: Profile) -> list[QCItem]:
                 add("support_load", "warning", ln.id, f"{s.id}: {load_note} - import a support catalogue to select a real support", s.pos)
             elif load_note:
                 add("support_load", "error", ln.id, f"{s.id}: {load_note}", s.pos)
-            if s.kind in ("rest", "guide", "anchor") and s.mounting == "rack_beam":
+            if s.kind in ("rest", "guide", "anchor", "spring", "constant") and s.mounting == "rack_beam":
                 if not any(abs(s.pos[0] - bx) < 1.0 for bx in beams):
                     add("support_structure", "error", ln.id, f"{s.id} is on the rack but not on a beam (x={s.pos[0]:.0f})", s.pos)
             if s.mounting == "needs_steel":

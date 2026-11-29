@@ -72,6 +72,42 @@ def check(prj: Project, routes: dict, std: Profile, res: analysis.StressResult, 
         n = sum(len(v) for v in lifted.values())
         add("stress_liftoff", "warning", "stress", f"{n} rest support(s) on {len(lifted)} line(s) lift off in the operating case (they carry no load when hot): "
             + ", ".join(sorted(lifted)[:5]) + (" ..." if len(lifted) > 5 else ""))
+    # ---- springs, occasional loads, snubbers
+    for tag, v in res.supports.items():
+        if v["kind"] in ("spring", "constant"):
+            if v["kind"] == "spring" and v.get("variability", 0.0) > std.spring_variability_limit + 1e-6:
+                add("spring_variability", "warning", v["line"], f"{tag}: spring load variability {v['variability']:.0%} exceeds {std.spring_variability_limit:.0%} - use a constant-effort support")
+            sp_ = next((s for s in prj.supports if s.id == tag), None)
+            if sp_ is not None and sp_.hot_load_n <= 0:
+                add("spring_design", "error", v["line"], f"{tag}: spring support has no hot load (analysis could not design it)")
+        if v["kind"] == "snubber":
+            sp_ = next((s for s in prj.supports if s.id == tag), None)
+            if v["occ_load_n"] > 250000.0:
+                add("snubber_capacity", "error", v["line"], f"{tag}: snubber load {v['occ_load_n'] / 1000:.0f} kN exceeds the largest generic snubber (250 kN) - restructure the line or use several snubbers")
+            if v["travel_axis_mm"] > 0.8 * std.snubber_stroke_mm:
+                add("snubber_travel", "error", v["line"], f"{tag}: thermal movement along the snubber axis is {v['travel_axis_mm']:.0f} mm - exceeds 80 % of its stroke "
+                    f"({std.snubber_stroke_mm:g} mm); it would bind in operation", sp_.pos if sp_ else None)
+            if v["occ_load_n"] < 1.0:
+                add("snubber_idle", "warning", v["line"], f"{tag}: snubber carries no load in any occasional case - remove it")
+    steel = [s for s in prj.supports if s.kind == "snubber" and s.mounting == "needs_steel"]
+    if steel:
+        add("snubber_structure", "warning", "stress", f"{len(steel)} snubber(s) need supporting steel that is not in the model: " + ", ".join(s.id for s in steel[:5]) + (" ..." if len(steel) > 5 else ""),
+            steel[0].pos)
+    if res.occ_enabled:
+        for lid, ls in res.lines.items():
+            if ls.r_occ > 1.0 and lid in by:
+                s, p, case = ls.worst_occ
+                add("stress_occasional", "error", lid, f"sustained + occasional stress is {ls.r_occ:.0%} of {std.occasional_factor:g} x Sh at s={s / 1000:.1f} m ({case}) - "
+                    f"add snubbers / restraints or stiffen the line", p)
+        if std.nozzle_force_limit_n:
+            for n in res.nozzles:
+                if n.get("F_occ_n", 0.0) > std.nozzle_force_limit_n * std.occasional_factor:
+                    add("stress_nozzle", "error", n["line"], f"occasional force on nozzle {n['ref']} is {n['F_occ_n'] / 1000:.1f} kN (limit {std.nozzle_force_limit_n * std.occasional_factor / 1000:.1f} kN)")
+        for note in res.occ_notes:
+            add("stress_occasional", "warning", "stress", note)
+    elif res.occ_notes:
+        for note in res.occ_notes:
+            add("spring_design", "warning", "stress", note)
     ext = prj.stress_external or {}
     for lid, v in ext.get("lines", {}).items():
         for key, label in (("sustained_ratio", "sustained"), ("expansion_ratio", "expansion")):

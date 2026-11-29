@@ -11,7 +11,7 @@ from ..model import Project, Route
 from ..standards import Profile
 from .. import supports as sup
 from ..drawing.spools import _cum, point_at
-from . import solver as S, code, materials
+from . import solver as S, code, materials, springs as spr
 
 G_ACC = 9.81
 VALVE_STIFF = 5.0
@@ -45,6 +45,8 @@ class LineStress:
     worst_sus: tuple | None = None
     worst_exp: tuple | None = None
     max_growth_mm: float = 0.0
+    r_occ: float = 0.0                       # (sustained + occasional) stress / (k Sh); 0 when no occasional case is evaluated
+    worst_occ: tuple | None = None
     nodes: list = field(default_factory=list)
     material_source: str = ""
 
@@ -55,6 +57,8 @@ class StressResult:
     supports: dict = field(default_factory=dict)      # support tag -> dict
     nozzles: list = field(default_factory=list)
     failed_networks: list = field(default_factory=list)
+    occ_enabled: bool = False
+    occ_notes: list = field(default_factory=list)
 
 
 def networks(prj: Project) -> list[list]:
@@ -199,6 +203,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
             node_kind[key_to_idx[(hdr, round(st, 1))]] = ("tee", n_, f["ii"], f["io"])
     # restraints
     restr, rmeta = [], []
+    spring_at: list = []                    # (restraint index, Support, node) of spring / constant supports
     for lid, r_ in runs.items():
         ln = by[lid]
         ends = [(0.0, "start", ln.from_)]
@@ -217,7 +222,12 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
             lat = [False, False, False]
             if not vertical:
                 lat[1 if abs(dvec[0]) >= abs(dvec[1]) else 0] = True            # lateral = horizontal axis perpendicular to the pipe
-            if sp_.kind == "anchor":
+            if sp_.kind == "snubber":
+                continue                                    # free in the static cases; added to the occasional cases below
+            if sp_.kind in ("spring", "constant"):
+                restr.append(S.Restraint(idx, (False,) * 6, False, sp_.id, spring=True))
+                spring_at.append((len(restr) - 1, sp_, idx))
+            elif sp_.kind == "anchor":
                 restr.append(S.Restraint(idx, (True,) * 6, False, sp_.id))
             elif sp_.kind == "hanger":
                 restr.append(S.Restraint(idx, (False, False, True, False, False, False), False, sp_.id))
@@ -236,7 +246,47 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
             if idx is not None:
                 loads.setdefault(idx, np.zeros(6))[2] -= sup.valve_weight(prj, by[lid], vt) * G_ACC
     fr = S.Frame(nodes, elems, restr, loads)
+
+    def spring_state(mode: str):
+        """mode: rigid (design pass 1) | sus (hot load as a constant force) | ope (spring: cold load, rate k) | occ (hot load + rate k: event on the hot pipe)."""
+        for ri, sp_, nidx in spring_at:
+            r = restr[ri]
+            if mode == "rigid":
+                r.spring, r.fixed, r.unilateral_z = False, (False, False, True, False, False, False), True
+            else:
+                r.spring, r.fixed, r.unilateral_z = True, (False,) * 6, False
+                r.k, r.preload = (sp_.spring_rate_n_mm, sp_.cold_load_n) if mode == "ope" else (sp_.spring_rate_n_mm, sp_.hot_load_n) if mode == "occ" else (0.0, sp_.hot_load_n)
+    if spring_at:
+        todo = [x for x in spring_at if x[1].auto or x[1].hot_load_n <= 0]
+        if todo:                                                    # hot load / travel design
+            spring_state("rigid")
+            h = S.solve(fr, weight=True, thermal=False)
+            for ri, sp_, nidx in todo:
+                sp_.hot_load_n = max(float(h.reactions[ri][2]), 0.0)
+            for ri, sp_, nidx in spring_at:
+                r = restr[ri]
+                r.spring, r.fixed, r.unilateral_z, r.k, r.preload = True, (False,) * 6, False, 0.0, sp_.hot_load_n
+            tr = S.solve(fr, weight=True, thermal=True)
+            for ri, sp_, nidx in todo:
+                T = float(tr.u[nidx][2])
+                choice = spr.select(sp_.hot_load_n, T, std)
+                if choice is None:
+                    hl = sp_.hot_load_n
+                    why = ("carries too little load for a spring" if hl < max(spr.MIN_HOT_LOAD_N, std.spring_min_hot_load_n) else
+                           "moves less than the minimum travel" if abs(T) < std.spring_min_travel_mm else "no catalogue spring / constant support covers it")
+                    sp_.kind, sp_.hot_load_n, sp_.travel_mm = "rest", 0.0, round(T, 1)
+                    sp_.note = (sp_.note + " | " if sp_.note else "") + f"SPRING NOT USED: hot load {hl:.0f} N, travel {T:.1f} mm - {why}; rigid rest kept"
+                    result.occ_notes.append(f"{sp_.id}: spring support converted back to a rest ({why})")
+                    r = restr[ri]
+                    r.spring, r.fixed, r.unilateral_z, r.k, r.preload = False, (False, False, True, False, False, False), True, 0.0, 0.0
+                    rmeta[ri]["kind"] = "rest"
+                else:
+                    spr.apply(sp_, choice)
+                    rmeta[ri]["kind"] = sp_.kind
+        spring_state("sus")
     sus = S.solve(fr, weight=True, thermal=False)
+    if spring_at:
+        spring_state("ope")
     ope = S.solve(fr, weight=True, thermal=True)
     exp_forces = [fo - fs for fo, fs in zip(ope.end_forces, sus.end_forces)]
     # ---- stresses at every element end
@@ -270,6 +320,68 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 rec["kind"] = kind
     for nidx, rec in per_node.items():
         pass
+    # ---- occasional cases (static-equivalent seismic, relief-valve thrust) with snubbers
+    occ_node: dict = {}
+    occ_react: dict = {}
+    snub_meta: list = []
+    cases = []
+    gsei = float(getattr(prj, "seismic_g", 0.0) or 0.0)
+    if gsei > 0:
+        az = gsei * std.seismic_vertical_ratio
+        for nm, (ax, ay) in (("+X", (gsei, 0.0)), ("-X", (-gsei, 0.0)), ("+Y", (0.0, gsei)), ("-Y", (0.0, -gsei))):
+            cases.append((f"SEISMIC {nm}", (ax, ay, az), None))
+    if getattr(prj, "psv_thrust", False):
+        for lid, r_ in runs.items():
+            ln = by[lid]
+            if ln.is_stub and any(v == "relief" for v in ln.valves):
+                d_ = np.array(r_.pts[-1], float) - np.array(r_.pts[-2], float)
+                d_ /= np.linalg.norm(d_)
+                di = prj.dims(ln).od - 2 * prj.dims(ln).wall
+                pg = ln.design_pressure_bar if ln.design_pressure_bar is not None else std.default_design_pressure_bar
+                thrust = std.psv_dynamic_factor * 1.26 * (pg * 0.1 + 0.101) * math.pi / 4 * di * di          # N (screening estimate, see README)
+                f_ = -d_ * thrust
+                cases.append((f"PSV THRUST {lid}", (0.0, 0.0, 0.0), {key_to_idx[(lid, round(r_.L, 1))]: np.array([f_[0], f_[1], f_[2], 0.0, 0.0, 0.0])}))
+                result.occ_notes.append(f"{lid}: relief-valve thrust estimated at {thrust / 1000:.1f} kN (screening formula, replace with the relief-system calculation)")
+    if cases:
+        result.occ_enabled = True
+        snub_r = []
+        for lid, r_ in runs.items():
+            for sp_ in sups_by.get(lid, []):
+                if sp_.kind == "snubber" and sp_.axis in ("x", "y", "z"):
+                    ax_i = "xyz".index(sp_.axis)
+                    fx = [False] * 6
+                    fx[ax_i] = True
+                    snub_r.append(S.Restraint(key_to_idx[(lid, round(sp_.s, 1))], tuple(fx), False, sp_.id))
+                    snub_meta.append({"tag": sp_.id, "line": lid, "axis": ax_i, "node": key_to_idx[(lid, round(sp_.s, 1))]})
+        if spring_at:
+            spring_state("occ")
+        fr_occ = S.Frame(nodes, elems, restr + snub_r, loads)
+        n_base = len(restr)
+        for cname, acc, extra in cases:
+            try:
+                oc = S.solve(fr_occ, weight=True, thermal=False, accel=acc, extra=extra)
+            except ValueError:
+                result.occ_notes.append(f"occasional case {cname} could not be solved for network {net[0].id}")
+                continue
+            for ei, (el, meta) in enumerate(zip(elems, elem_meta)):
+                P_mpa = result.lines[meta["line"]].pressure_bar * 0.1
+                for end, nidx in ((0, el.n1), (1, el.n2)):
+                    f = oc.end_forces[ei][6 * end:6 * end + 6]
+                    kind_, nrm, ii, io = node_kind.get(nidx, ("straight", None, 1.0, 1.0))
+                    Mb = np.array([0.0, f[4], f[5]])
+                    if nrm is None:
+                        mi, mo = 0.0, float(np.linalg.norm(Mb))
+                    else:
+                        Mg = sus.axes[ei].T @ Mb
+                        mi = abs(float(Mg @ nrm))
+                        mo = math.sqrt(max(float(Mg @ Mg) - mi * mi, 0.0))
+                    v = code.sustained(f[0], meta["A"], mi, mo, ii, io, meta["Z"], P_mpa, meta["d"], meta["t"])
+                    if v > occ_node.get(nidx, (0.0, ""))[0]:
+                        occ_node[nidx] = (v, cname)
+            for ri in range(len(restr) + len(snub_r)):
+                rr = oc.reactions[ri]
+                cur = occ_react.get(ri, np.zeros(6))
+                occ_react[ri] = np.maximum(cur, np.abs(rr))
     # ---- summarise per line
     for lid, r_ in runs.items():
         ls = result.lines[lid]
@@ -289,25 +401,41 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
             if nr.r_exp > ls.r_exp:
                 ls.r_exp, ls.worst_exp = nr.r_exp, (s, nr.p)
             ls.max_growth_mm = max(ls.max_growth_mm, float(np.linalg.norm(ope.u[idx][:3])))
+            if idx in occ_node:
+                ro = occ_node[idx][0] / (std.occasional_factor * ls.sh) if ls.sh else 0.0
+                if ro > ls.r_occ:
+                    ls.r_occ, ls.worst_occ = ro, (s, nr.p, occ_node[idx][1])
         ls.nodes = [seen[k] for k in sorted(seen)]
         # sag between supports in the sustained case
-        held = sorted([0.0, r_.L] + [s_.s for s_ in sups_by.get(lid, []) if s_.kind != "riser_guide"])
+        held = sorted([0.0, r_.L] + [s_.s for s_ in sups_by.get(lid, []) if s_.kind not in ("riser_guide", "snubber")])
         for (l2, s), idx in key_to_idx.items():
             if l2 == lid and not r_.vertical(s) and 0 < s < r_.L:
                 ls.sag_mm = max(ls.sag_mm, -float(sus.u[idx][2]))
     # ---- reactions: nozzle loads and support loads
+    for sm in snub_meta:
+        sp_o = next(x for x in prj.supports if x.id == sm["tag"])
+        ri = len(restr) + snub_meta.index(sm)
+        occ = float(occ_react.get(ri, np.zeros(6))[sm["axis"]])
+        result.supports[sm["tag"]] = {"line": sm["line"], "kind": "snubber", "axis": sp_o.axis, "occ_load_n": occ, "travel_axis_mm": float(abs(ope.u[sm["node"]][sm["axis"]])),
+                                      "fz_sus": 0.0, "fz_ope": 0.0, "lateral_ope": 0.0, "axial_ope": 0.0, "lift_off": False, "moment_ope_nm": 0.0}
     for ri, meta in enumerate(rmeta):
         rs, ro = sus.reactions[ri], ope.reactions[ri]
         if meta["type"] == "nozzle":
             result.nozzles.append({"line": meta["line"], "end": meta["end"], "ref": meta["ref"],
                                    "F_sus_n": float(np.linalg.norm(rs[:3])), "Fz_sus_n": float(rs[2]), "Fx_ope_n": float(ro[0]), "F_ope_n": float(np.linalg.norm(ro[:3])),
                                    "M_sus_nm": float(np.linalg.norm(rs[3:])) / 1000.0, "M_ope_nm": float(np.linalg.norm(ro[3:])) / 1000.0,
-                                   "F_ope_xyz": [round(float(v), 1) for v in ro[:3]], "M_ope_xyz_nm": [round(float(v) / 1000.0, 1) for v in ro[3:]]})
+                                   "F_occ_n": float(np.linalg.norm(occ_react[ri][:3])) if ri in occ_react else 0.0, "F_ope_xyz": [round(float(v), 1) for v in ro[:3]], "M_ope_xyz_nm": [round(float(v) / 1000.0, 1) for v in ro[3:]]})
         else:
-            result.supports[meta["tag"]] = {"line": meta["line"], "kind": meta["kind"], "fz_sus": float(rs[2]), "fz_ope": float(ro[2]),
+            sp_o = next((x for x in prj.supports if x.id == meta["tag"]), None)
+            extra = {}
+            if meta["kind"] in ("spring", "constant") and sp_o is not None:
+                extra = {"hot_load_n": sp_o.hot_load_n, "cold_load_n": sp_o.cold_load_n, "rate": sp_o.spring_rate_n_mm, "travel_mm": sp_o.travel_mm,
+                         "variability": sp_o.variability, "code": sp_o.code}
+            result.supports[meta["tag"]] = {**extra, "line": meta["line"], "kind": meta["kind"], "fz_sus": float(rs[2]), "fz_ope": float(ro[2]),
                                            "lateral_ope": float(math.hypot(ro[0], ro[1])), "axial_ope": float(abs(ro[0]) + abs(ro[1])),
-                                           "lift_off": bool(not ope.active[ri] and ope.reactions[ri].sum() == 0 and sus.active[ri]),
-                                           "moment_ope_nm": float(np.linalg.norm(ro[3:])) / 1000.0}
+                                           "lift_off": bool(meta["kind"] not in ("spring", "constant") and not ope.active[ri] and ope.reactions[ri].sum() == 0 and sus.active[ri]),
+                                           "moment_ope_nm": float(np.linalg.norm(ro[3:])) / 1000.0,
+                                           "occ_load_n": float(np.linalg.norm(occ_react[ri][:3])) if ri in occ_react else 0.0}
 
 
 def analyze(prj: Project, routes: dict, std: Profile) -> StressResult:
@@ -323,5 +451,5 @@ def analyze(prj: Project, routes: dict, std: Profile) -> StressResult:
                 ls = res.lines.setdefault(l.id, LineStress(l.id))
                 ls.ok, ls.note = False, str(e)
     for lid, ls in res.lines.items():
-        ls.ok = ls.ok and ls.r_sus <= 1.0 and ls.r_exp <= 1.0 and ls.sag_mm <= std.sag_limit_mm + 1e-6
+        ls.ok = ls.ok and ls.r_sus <= 1.0 and ls.r_exp <= 1.0 and ls.r_occ <= 1.0 and ls.sag_mm <= std.sag_limit_mm + 1e-6
     return res

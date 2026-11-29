@@ -208,6 +208,16 @@ def build_iso(prj: Project, ln, rt: Route, std: DrawingStandard, ok: bool, stamp
                 for sg in (1, -1):
                     sh.line([(c[0] + n[0] * 2.6 * sg - u[0] * 1.6, c[1] + n[1] * 2.6 * sg - u[1] * 1.6),
                              (c[0] + n[0] * 2.6 * sg + u[0] * 1.6, c[1] + n[1] * 2.6 * sg + u[1] * 1.6)], std.w_pipe, layer="SYMBOL")
+            if sp_.kind in ("spring", "constant") and not vertical:
+                top = c[1] - 1.0
+                zz = [(c[0], top), (c[0] - 1.8, top - 1.0), (c[0] + 1.8, top - 2.0), (c[0] - 1.8, top - 3.0), (c[0] + 1.8, top - 4.0), (c[0], top - 5.0)]
+                sh.line(zz, std.w_pipe, layer="SYMBOL")
+                if sp_.kind == "constant":
+                    sh.circle(c[0], top - 2.5, 3.0, std.w_thin, layer="SYMBOL")
+                sh.line([(c[0] - 3.4, top - 5.0), (c[0] + 3.4, top - 5.0)], std.w_pipe, layer="SYMBOL")
+            if sp_.kind == "snubber":
+                sh.rect(c[0] - 2.4, c[1] + 2.0, 4.8, 3.0, std.w_thin, "white", layer="SYMBOL")
+                sh.line([(c[0] - 3.6, c[1] + 3.5), (c[0] + 3.6, c[1] + 3.5)], std.w_thin, layer="SYMBOL")
             if sp_.kind == "anchor":
                 sh.rect(c[0] - 2.2, c[1] - 2.2, 4.4, 4.4, std.w_thin, None, layer="SYMBOL")
                 sh.line([(c[0] - 2.2, c[1] - 2.2), (c[0] + 2.2, c[1] + 2.2)], std.w_thin, layer="SYMBOL")

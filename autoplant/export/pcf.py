@@ -52,7 +52,9 @@ def line_pcf(prj: Project, ln, rt: Route) -> str:
     for sp in sorted((s for s in prj.supports if s.line == ln.id), key=lambda s: s.s):
         block(sp.s, ["SUPPORT", f"    CO-ORDS {_p(sp.pos)} 0", f"    ITEM-CODE {sp.code}", f"    ITEM-DESCRIPTION {sp.description or sp.kind}",
                      f"    COMPONENT-ATTRIBUTE1 {sp.kind.upper()}", f"    COMPONENT-ATTRIBUTE2 {sp.load_op_n:.0f}", f"    COMPONENT-ATTRIBUTE3 {sp.load_hydro_n:.0f}",
-                     f"    COMPONENT-ATTRIBUTE4 {sp.mounting}"])
+                     f"    COMPONENT-ATTRIBUTE4 {sp.mounting}"]
+              + ([f"    COMPONENT-ATTRIBUTE5 HOT {sp.hot_load_n:.0f} COLD {sp.cold_load_n:.0f} RATE {sp.spring_rate_n_mm:.1f} TRAVEL {sp.travel_mm:.1f}"] if sp.kind in ("spring", "constant") else [])
+              + ([f"    COMPONENT-ATTRIBUTE5 AXIS {sp.axis.upper()} CAPACITY {sp.capacity_n:.0f} STROKE {sp.stroke_mm:.0f}"] if sp.kind == "snubber" else []))
     for _, text in sorted(comps, key=lambda c: c[0]):
         out += text
     return "\n".join(out) + "\n"

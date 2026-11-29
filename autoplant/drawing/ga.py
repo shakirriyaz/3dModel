@@ -119,7 +119,7 @@ def build_ga(prj: Project, routes: dict[str, Route], std: DrawingStandard, ok: b
     if std.show_supports:
         for s_ in prj.supports:
             q = T(s_.pos)
-            col = {"anchor": "red", "guide": "blue"}.get(s_.kind, "black")
+            col = {"anchor": "red", "guide": "blue", "spring": "green", "constant": "green", "snubber": "red"}.get(s_.kind, "black")
             if view != "plan" and s_.height > 0 and s_.mounting in ("stanchion", "rack_beam"):
                 q0 = T((s_.pos[0], s_.pos[1], s_.pos[2] - s_.height))
                 sh.line([q0, q], std.w_thin * 1.4, "grey", layer="SYMBOL")

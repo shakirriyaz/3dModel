@@ -104,7 +104,10 @@ def support_rows(prj: Project) -> list[dict]:
     return [{"tag": s.id, "line": s.line, "type": s.kind, "mounting": s.mounting, "x_mm": round(s.pos[0]), "y_mm": round(s.pos[1]),
              "el_mm": round(s.pos[2]), "s_along_line_mm": round(s.s), "stanchion_height_mm": round(s.height) if s.mounting in ("stanchion", "rack_beam") else "",
              "load_operating_kN": round(s.load_op_n / 1000, 2), "load_hydrotest_kN": round(s.load_hydro_n / 1000, 2),
-             "lateral_est_kN": round(s.lateral_n / 1000, 2), "code": s.code, "description": s.description,
+             "lateral_est_kN": round(s.lateral_n / 1000, 2),
+             "hot_load_kN": round(s.hot_load_n / 1000, 2) if s.kind in ("spring", "constant") else "", "cold_load_kN": round(s.cold_load_n / 1000, 2) if s.kind in ("spring", "constant") else "",
+             "spring_rate_N_per_mm": s.spring_rate_n_mm if s.kind == "spring" else "", "travel_mm": s.travel_mm if s.kind in ("spring", "constant") else "",
+             "snubber_axis": s.axis.upper() if s.kind == "snubber" else "", "snubber_capacity_kN": round(s.capacity_n / 1000, 1) if s.kind == "snubber" else "", "code": s.code, "description": s.description,
              "origin": "auto" if s.auto else "manual", "note": s.note} for s in prj.supports]
 
 
