@@ -97,6 +97,9 @@ def _nps(attrs: dict) -> float | None:
 
 def load_dexpi(path: str) -> Project:
     root = ET.parse(path).getroot()
+    if _loc(root.tag) == "Model" and root.find("Object") is not None:          # DEXPI 2.x generic object model
+        from .io_dexpi2 import load_dexpi2
+        return load_dexpi2(path)
     parent = {c: p for p in root.iter() for c in p}
     notes: list[str] = []
 
