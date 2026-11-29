@@ -67,6 +67,10 @@ class Profile(BaseModel):
     psv_dynamic_factor: float = 2.0                  # dynamic load factor on the relief-valve thrust
     snubber_stroke_mm: float = 100.0                 # free movement of the snubber each way; thermal travel must stay within 80 % of it
     snubber_max_per_line: int = 4
+    th_cutoff_hz: float = 150.0                      # time-history / water hammer: modes included (higher ones by static correction)
+    wh_damping: float = 0.03                         # fraction of the surge amplitude lost per reflection (friction); 0 = undamped
+    fluid_bulk_modulus_mpa: float = 2000.0           # liquid bulk modulus (water ~2200, crude oil ~1500) unless the event gives one
+    surge_pressure_factor: float = 1.33              # design pressure + surge must stay below this x design pressure (B31.3 302.2.4)
     rs_cutoff_hz: float = 33.0                       # modes above this are rigid: covered by the missing-mass (ZPA) correction
     rs_min_frequency_hz: float = 3.0                 # QC warning when the fundamental frequency of a network is below this
     rs_min_mass_fraction: float = 0.9                # QC warning when the modes up to the cut-off carry less of the mass than this (before missing-mass)

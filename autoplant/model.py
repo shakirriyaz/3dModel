@@ -128,6 +128,7 @@ class Project(BaseModel):
     seismic_g: float = 0.0                  # static-equivalent horizontal seismic acceleration (g); 0 = not evaluated
     wind_speed_ms: float = 0.0              # design wind speed at 10 m (m/s); 0 = no wind case
     hydrotest: bool = False                 # check the water-filled test condition (weight + test pressure, springs pinned)
+    transients: list = []                   # time-history events (water hammer valve closure, force history, base acceleration) - see autoplant.stress.transient
     response_spectrum: bool = False         # replace the static seismic cases by a modal response-spectrum analysis
     rs_damping: float = 0.05                # critical damping ratio of the spectrum and of the CQC combination
     rs_spectrum: list = []                  # [[frequency Hz, acceleration g], ...]; empty -> generic broad-band shape x seismic_g (PGA)

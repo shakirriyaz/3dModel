@@ -68,6 +68,47 @@ def _support_op(prj, op):
         prj.supports = [s for s in prj.supports if s.id != sup.id]
 
 
+def _check_transient(prj, ev: dict) -> dict:
+    """Validate and normalise a time-history event (see autoplant.stress.transient)."""
+    typ = ev.get("type")
+    out = {"type": typ, "id": str(ev.get("id") or f"T{len(prj.transients) + 1}")}
+    ids = {l.id for l in prj.lines}
+    if typ == "valve_closure":
+        if ev.get("line") not in ids:
+            raise EditError(f"unknown line {ev.get('line')!r}")
+        try:
+            v, tc = float(ev.get("velocity_ms", 0)), float(ev.get("closure_s", 0))
+        except (TypeError, ValueError):
+            raise EditError("velocity_ms and closure_s must be numbers")
+        if v <= 0 or v > 30:
+            raise EditError("velocity_ms must be between 0 and 30 m/s")
+        if tc < 0 or tc > 600:
+            raise EditError("closure_s must be between 0 and 600 s")
+        out.update(line=ev["line"], velocity_ms=v, closure_s=tc)
+        for k in ("valve", "s", "bulk_modulus_mpa", "density"):
+            if ev.get(k) is not None:
+                out[k] = float(ev[k]) if k != "valve" else int(ev[k])
+    elif typ in ("force_history", "base_acceleration"):
+        if ev.get("axis") not in ("x", "y", "z"):
+            raise EditError("axis must be x, y or z")
+        try:
+            table = [[float(a), float(b)] for a, b in ev.get("table", [])]
+        except (TypeError, ValueError):
+            raise EditError("table must be a list of [time s, value] pairs")
+        if len(table) < 2 or table[0][0] < 0 or any(b[0] <= a[0] for a, b in zip(table, table[1:])):
+            raise EditError("table needs at least 2 points with increasing times starting at >= 0 s")
+        out.update(axis=ev["axis"], table=table)
+        if typ == "force_history":
+            if ev.get("line") not in ids:
+                raise EditError(f"unknown line {ev.get('line')!r}")
+            if ev.get("s") is None or float(ev["s"]) <= 0:
+                raise EditError("force_history needs a position s (mm along the line, > 0)")
+            out.update(line=ev["line"], s=float(ev["s"]))
+    else:
+        raise EditError("transient type must be valve_closure, force_history or base_acceleration")
+    return out
+
+
 def _sig(prj, ln):
     """Geometry-relevant dimensions of a line (what a spec change can alter)."""
     dm = prj.dims(ln)
@@ -189,6 +230,16 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
             for key, attr in (("response_spectrum", "response_spectrum"), ("hydrotest", "hydrotest"), ("psv_thrust", "psv_thrust"), ("springs", "springs_auto"), ("snubbers", "snubbers_auto")):
                 if key in op:
                     setattr(prj, attr, bool(op[key]))
+        elif kind == "add_transient":
+            ev = _check_transient(prj, op.get("event") or {k: v for k, v in op.items() if k != "op"})
+            prj.transients = [e for e in prj.transients if e.get("id") != ev["id"]] + [ev]
+        elif kind == "remove_transient":
+            if op.get("id") in (None, "all"):
+                prj.transients = []
+            elif not any(e.get("id") == op["id"] for e in prj.transients):
+                raise EditError(f"unknown transient {op['id']}")
+            else:
+                prj.transients = [e for e in prj.transients if e.get("id") != op["id"]]
         elif kind == "reroute":
             dirty.add(op["id"])
         elif kind == "set_nozzle":

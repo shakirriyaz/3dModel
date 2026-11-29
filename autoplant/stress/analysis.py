@@ -11,7 +11,7 @@ from ..model import Project, Route
 from ..standards import Profile
 from .. import supports as sup
 from ..drawing.spools import _cum, point_at
-from . import solver as S, code, materials, springs as spr, modal as modal_mod
+from . import solver as S, code, materials, springs as spr, modal as modal_mod, transient as trans
 
 G_ACC = 9.81
 VALVE_STIFF = 5.0
@@ -62,6 +62,7 @@ class StressResult:
     occ_enabled: bool = False
     hydro_enabled: bool = False
     modal: list = field(default_factory=list)
+    transients: list = field(default_factory=list)
     occ_notes: list = field(default_factory=list)
 
 
@@ -118,6 +119,9 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 F |= {round(z0, 1), round(z1, 1), round((z0 + z1) / 2, 1)}
         for s_ in sups_by.get(lid, []):
             F.add(round(s_.s, 1))
+        for ev in (prj.transients or []):
+            if ev.get("line") == lid and ev.get("s") is not None and 0 < float(ev["s"]) < r_.L:
+                F.add(round(float(ev["s"]), 1))
         for other in net:
             if other.branch_of == lid and other.id in runs:
                 st = r_._s_of(routes[other.id].points[-1])
@@ -143,6 +147,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
             node(lid, s)
     # elements
     elems, elem_meta = [], []
+    line_E: dict = {}
     for lid, F in feats.items():
         ln, r_ = by[lid], runs[lid]
         dm = prj.dims(ln)
@@ -157,6 +162,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
         w = sup.weights(prj, ln, std)
         wdown = (w["pipe"] + w["op"] + w["ins"]) * G_ACC / 1000.0
         ls = result.lines.setdefault(lid, LineStress(lid))
+        line_E[lid] = prop["E_cold"]
         ls.sh, ls.sc, ls.temp_c, ls.material_source = prop["Sh"], prop["Sc"], T, msrc
         ls.pressure_bar = ln.design_pressure_bar if ln.design_pressure_bar is not None else std.default_design_pressure_bar
         sorted_f = sorted(F)
@@ -363,7 +369,8 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 f_ = -d_ * thrust
                 cases.append((f"PSV THRUST {lid}", (0.0, 0.0, 0.0), {key_to_idx[(lid, round(r_.L, 1))]: np.array([f_[0], f_[1], f_[2], 0.0, 0.0, 0.0])}, None))
                 result.occ_notes.append(f"{lid}: relief-valve thrust estimated at {thrust / 1000:.1f} kN (screening formula, replace with the relief-system calculation)")
-    if cases or rs_on:
+    th_events = [ev for ev in (prj.transients or []) if ev.get("type") == "base_acceleration" or ev.get("line") in runs]
+    if cases or rs_on or th_events:
         result.occ_enabled = True
         snub_r = []
         for lid, r_ in runs.items():
@@ -436,6 +443,41 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                                         f"damping {prj.rs_damping:.1%}, {prj.rs_combination.upper()} mode combination")
                 if note not in result.occ_notes:
                     result.occ_notes.append(note)
+        if th_events:
+            try:
+                tmodel = modal_mod.ModalModel(S.Frame(nodes, elems, restr + snub_r, loads), std.th_cutoff_hz)
+            except ValueError as e:
+                tmodel = None
+                result.occ_notes.append(f"time-history analysis of network {net[0].id} failed: {e}")
+            if tmodel is not None:
+                nE = 2 * len(elems)
+                einfo = {"A": np.zeros(nE), "Z": np.zeros(nE), "ii": np.ones(nE), "io": np.ones(nE), "nrm": np.zeros((nE, 3)), "has_nrm": np.zeros(nE, bool)}
+                for ei, (el, meta) in enumerate(zip(elems, elem_meta)):
+                    for end, nidx in ((0, el.n1), (1, el.n2)):
+                        k_ = 2 * ei + end
+                        kind_, nrm, ii, io = node_kind.get(nidx, ("straight", None, 1.0, 1.0))
+                        einfo["A"][k_], einfo["Z"][k_], einfo["ii"][k_], einfo["io"][k_] = meta["A"], meta["Z"], ii, io
+                        if nrm is not None:
+                            einfo["nrm"][k_], einfo["has_nrm"][k_] = nrm, True
+                ctx = {"prj": prj, "std": std, "model": tmodel, "runs": runs, "by": by, "key_to_idx": key_to_idx, "line_E": line_E}
+                for ev in th_events:
+                    try:
+                        pats, tgrid, info = trans.build_event(ev, ctx)
+                        out = trans.run_history(tmodel, pats, tgrid, prj.rs_damping, einfo)
+                    except (ValueError, KeyError, IndexError) as e:
+                        result.occ_notes.append(f"transient {ev.get('id', '?')} ({ev.get('type', '?')}) could not be evaluated: {e}")
+                        continue
+                    info["peak_dynamic_stress_mpa"] = round(out["peak_stress"], 3)
+                    info["t_peak_s"] = round(out["t_peak"], 4)
+                    result.transients.append(info)
+                    for ei, (el, meta) in enumerate(zip(elems, elem_meta)):
+                        for end, nidx in ((0, el.n1), (1, el.n2)):
+                            v = per_node.get(nidx, {"SL": 0.0})["SL"] + float(out["smax"][2 * ei + end])
+                            if v > occ_node.get(nidx, (0.0, ""))[0]:
+                                occ_node[nidx] = (v, info["label"])
+                    for ri in range(len(restr) + len(snub_r)):
+                        cur = occ_react.get(ri, np.zeros(6))
+                        occ_react[ri] = np.maximum(cur, out["react_max"][ri] + (np.abs(sus.reactions[ri]) if ri < len(restr) else 0.0))
     # ---- hydrotest: water-filled, ambient, test pressure, springs pinned (rigid), no thermal, snubbers free
     hydro_node: dict = {}
     hydro_react: dict = {}

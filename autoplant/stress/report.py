@@ -11,7 +11,7 @@ ASSUMPTIONS = [
     "Equipment nozzles and boundary connections are rigid anchors (equipment growth and nozzle flexibility ignored). No support friction, gaps or settlements.",
     "Rest supports are one-way (lift-off is detected); guides restrain the horizontal axis normal to the pipe; anchors fix all six DOF.",
     "Elbows are two bars with the B31.3 flexibility factor; valves are modelled five times stiffer than pipe. Cold modulus is used throughout.",
-    "Occasional cases are only those set in the project (static-equivalent seismic, static wind drag, screening relief-valve thrust; none otherwise); hydrotest only when switched on (yield strength is not in the material table, so its limit is a proxy); no surge/water-hammer or cyclic cases. Spring and snubber catalogues are generic placeholders. Material data are indicative unless a `materials` table was imported.",
+    "Occasional cases are only those set in the project (static-equivalent seismic, static wind drag, screening relief-valve thrust; none otherwise); time-history events and hydrotest only when defined / switched on (yield strength is not in the material table, so its limit is a proxy); no surge/water-hammer or cyclic cases. Spring and snubber catalogues are generic placeholders. Material data are indicative unless a `materials` table was imported.",
 ]
 
 
@@ -23,7 +23,7 @@ def data(prj: Project, res, log) -> dict:
                       "material_source": ls.material_source,
                       "nodes": [{"p": list(n.p), "r_sus": round(float(n.r_sus), 3), "r_exp": round(float(n.r_exp), 3), "disp": list(n.disp), "kind": n.kind} for n in ls.nodes]}
     supports = {t: {k: (round(float(v), 1) if isinstance(v, float) else v) for k, v in s.items()} for t, s in res.supports.items()}
-    return {"modal": res.modal, "lines": lines, "supports": supports, "nozzles": res.nozzles, "loop": log, "failed_networks": res.failed_networks,
+    return {"modal": res.modal, "transients": res.transients, "lines": lines, "supports": supports, "nozzles": res.nozzles, "loop": log, "failed_networks": res.failed_networks,
             "assumptions": ASSUMPTIONS, "external": {"source": (prj.stress_external or {}).get("source")}}
 
 
@@ -68,6 +68,9 @@ def markdown(prj: Project, res, log) -> str:
         for m in res.modal:
             fq = (m["freqs"] + [0, 0, 0])[:3]
             out.append(f"| {m['network']} | {m['n_modes']} | {m['cutoff_hz']:g} | {fq[0]:.2f} | {fq[1]:.2f} | {fq[2]:.2f} | {m['mass_fraction']['x']:.0%} | {m['mass_fraction']['y']:.0%} | {m['mass_fraction']['z']:.0%} |")
+    if res.transients:
+        out += ["", "## Time-history / water hammer events", "", "| Event | Type | Line | Wave speed m/s | Full surge bar | Surge bar (this closure) | Duration s | Peak dynamic stress MPa |", "|---|---|---|---|---|---|---|---|"]
+        out += [f"| {x['id']} | {x['type']} | {x['line']} | {x.get('wave_speed_ms', '')} | {x.get('dp_full_bar', '')} | {x.get('dp_peak_bar', '')} | {x['duration_s']} | {x['peak_dynamic_stress_mpa']} |" for x in res.transients]
     if res.occ_notes:
         out += ["", "## Notes", ""] + [f"- {n}" for n in res.occ_notes]
     if res.nozzles:

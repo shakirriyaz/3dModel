@@ -133,6 +133,14 @@ Switch on with *Response spectrum (on/off)* (Stress tab) or op `set_dynamic` `{"
 * **Checked against:** cantilever frequencies (beam theory, 1 %), first-mode effective mass 61.3 % and base shear = effective mass x Sa, missing-mass reaction = ZPA x weight, linearity in the spectrum, CQC correlation properties.
 * **Not covered:** time-history analysis, different spectra at different supports (single-support excitation only), nonlinear gaps / friction, soil-structure or rack-structure interaction (the rack is rigid ground), spectrum broadening, closely-spaced-mode rules beyond CQC, Newmark / ASME Code Case N-411 damping.
 
+## Time-history analysis and water hammer
+Events live in the project (`transients`) and are added with op `add_transient` / removed with `remove_transient` (Stress tab: *Water hammer (selected line)...*, *Remove transients*). Code: `autoplant/stress/transient.py`. Each event is analysed on its own; results are the **maximum over time** of the dynamic stress (added to the sustained stress, limit 1.33 x Sh like the other occasional cases) and of the support reactions, so snubbers are placed against them automatically.
+* **valve_closure** (water hammer): line, velocity before closure, linear closure time, valve (index or position). Wave speed by Korteweg, surge rise by Joukowsky (rho a v), reflected between the start nozzle (constant-pressure end, -1) and the closed valve (+1) with a per-pass damping, so slow closure lowers the peak automatically (peak = full surge x 2L/a / closure time). Unbalanced pressure forces act on every bend upstream of the valve (p A (d_in - d_out)) and on the closed valve.
+* **force_history**: a force-time table at a point of a line (slug flow, relief thrust ramp, ...). **base_acceleration**: ground-motion table in g.
+* **Method:** modal superposition with Newmark integration of each mode (damping `rs_damping`), modes to 150 Hz, **mode-acceleration static correction** for the modes above, so the quasi-static limit is exact. Checked against: SDOF step response (amplification 2 and the damped overshoot formula), quasi-static ramp = static solution (base shear and moment), ground acceleration ramp = mass x acceleration, the square wave and critical time of the surge, Korteweg wave speed, equilibrium of an axial force shared by two anchors.
+* **QC:** `surge_pressure` error when design pressure + surge exceeds 1.33 x design pressure (B31.3 302.2.4 style) with the fix options in the message; the dynamic stress is reported as `stress_occasional`.
+* **Not modelled:** fluid-structure interaction, column separation / cavitation, branches and pumps in the surge model, the downstream (negative) wave, nonlinear valve closure curves, friction other than the damping constant, gaps / friction at supports (all supports are held in the dynamic model), time-varying temperature. Use a surge program (AFT Impulse, Pipenet, Flowmaster) for the pressure history of a real network and import it as a force history.
+
 ## Drawings and the drawing standard
 ```bash
 autoplant plant.xml -o out --outputs iso_pdf,iso_svg,iso_dxf,ga_pdf,ga_dxf --drawing-standard my_standard.json
@@ -199,6 +207,6 @@ Without it, STEP is skipped with a clear message; everything else still runs.
 ## Roadmap
 1. Your real piping classes through the importer (the sample is only a template); in-app spec editor.
 2. Reference-deliverable matching: drawing/isometric/BOM formats to your (E3D) standard.
-3. Time-history / transient dynamics (water hammer, slug flow), equipment nozzle allowables (API 610 / vendor), support-steel design, spool-per-sheet fabrication drawings.
+3. Equipment nozzle allowables (API 610 / vendor), support-steel design, spool-per-sheet fabrication drawings.
 4. Validate on a real project: your P&ID, line list, spec, equipment data and an engineer-built 3D model to compare against.
 5. P&ID PDF/DWG recognition into DEXPI (public datasets: NORA, PID2Graph).

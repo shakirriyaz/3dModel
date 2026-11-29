@@ -103,6 +103,17 @@ def check(prj: Project, routes: dict, std: Profile, res: analysis.StressResult, 
             for n in res.nozzles:
                 if n.get("F_occ_n", 0.0) > std.nozzle_force_limit_n * std.occasional_factor:
                     add("stress_nozzle", "error", n["line"], f"occasional force on nozzle {n['ref']} is {n['F_occ_n'] / 1000:.1f} kN (limit {std.nozzle_force_limit_n * std.occasional_factor / 1000:.1f} kN)")
+        for tr_ in res.transients:
+            if tr_["type"] != "valve_closure":
+                continue
+            ln = by.get(tr_["line"])
+            pd_ = (ln.design_pressure_bar if ln is not None and ln.design_pressure_bar is not None else std.default_design_pressure_bar) or 0.0
+            if pd_ <= 0:
+                add("surge_pressure", "warning", tr_["line"], f"water hammer {tr_['id']}: surge {tr_['dp_peak_bar']:.1f} bar but the line has no design pressure - cannot check the surge limit")
+            elif tr_["dp_peak_bar"] > (std.surge_pressure_factor - 1.0) * pd_:
+                add("surge_pressure", "error", tr_["line"], f"water hammer {tr_['id']}: surge {tr_['dp_peak_bar']:.1f} bar on a design pressure of {pd_:g} barg exceeds the "
+                    f"{std.surge_pressure_factor:g} x limit ({(std.surge_pressure_factor - 1.0) * pd_:.1f} bar of surge) - close slower than {tr_['critical_time_s']:.2f} s x more, "
+                    f"reduce the velocity or add surge protection (accumulator, relief, slow-closing valve)")
         for m in res.modal:
             f1 = m["freqs"][0] if m["freqs"] else 0.0
             if f1 < std.rs_min_frequency_hz:
