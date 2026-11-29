@@ -119,6 +119,8 @@ def test_auto_snubbers_work_with_the_spectrum():
     prj = load_project(f"{EX}/three_units_rack.json")
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
+    for r_ in prj.specs["A1"].valves + prj.specs["A1"].flanges:
+        r_.rating = "1500#"
     for l in prj.lines:
         l.spec = "A1"
     prj.response_spectrum, prj.seismic_g = True, 0.8

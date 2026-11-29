@@ -172,6 +172,8 @@ def test_snubbers_are_added_against_water_hammer():
     from autoplant import spec as sp
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
+    for r_ in prj.specs["A1"].valves + prj.specs["A1"].flanges:
+        r_.rating = "1500#"
     for l in prj.lines:
         l.spec, l.service, l.design_pressure_bar = "A1", "crude", 40.0
     prj.transients = [{"id": "WH", "type": "valve_closure", "line": "L-018", "velocity_ms": 2.5, "closure_s": 0.2, "s": 6000.0}]

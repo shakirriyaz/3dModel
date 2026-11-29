@@ -171,6 +171,23 @@ Events live in the project (`transients`) and are added with op `add_transient` 
 * **Steel design** (`autoplant/design/steel.py`, simplified hand-calculation level, S275 placeholder): rack tier beams (point loads from the pipes, bending + deflection), rack columns (axial + bending, column curve b), pipe-support stanchions (HEB, cantilever) and platform framing; sections in `steel_schedule.csv`, on the supports, in the MTO; QC for members that nothing in the section list carries; the rack geometry in the 3D model stays at its nominal 300 mm members (warning with the size the loads need). Not covered: connections, lateral-torsional buckling, braced-bay design, foundations, seismic frame action.
 * **Platforms** (`autoplant/structure.py`): decks, handrails, columns (none over the rack lane), ladder (<= 3 m) or stair with the footprint on the first clear side, for hand valves whose handwheel is above 2.6 m; in the IFC / DXF / STEP / viewer / GA, `platform_schedule.csv`, MTO (grating, handrail, access); QC for clashes and obstructed access. Not covered: platforms for instruments / manways, landings above 12 m, davits.
 
+## Process checks: relief valves, NPSH, two-phase, vibration screening, spacing
+`autoplant/process/` + `design/check.process_check` (all QC; inputs are per line / equipment, set in the data or with the ops `set_line` (`relief`, `two_phase`, `vapor_pressure`), `set_equipment_process`, `set_spacing`):
+* **Relief valve sizing** (API 520 Part I, conventional valve, single phase: gas critical / sub-critical, steam, liquid with viscosity correction) -> required area, API 526 orifice letter (D..T), error when the specified orifice is too small, inlet-size warning. The area formulas were checked against the US-unit form of the equations; the inlet sizes per orifice are typical values - verify. **Discharge reaction force** of an open gas / steam stub from the momentum balance (subsonic or choked exit) now drives the PSV thrust case of the stress analysis when relief data is given. Not included: two-phase / flashing relief, balanced bellows Kb curves, fire-case heat input, relief network back-pressure and inlet-loss calculations.
+* **Valve and flange rows** of the spec are checked against the design pressure / temperature (B16.5 group 1.1 table, override `pt_ratings`).
+* **Pump NPSH available** on lines ending at a pump: pressure head + static head - friction - entrance loss, against the pump's `npshr_m` + margin; the liquid level defaults to half the vessel height (flagged as assumed).
+* **Two-phase pressure drop** (Lockhart-Martinelli / Chisholm, with the homogeneous mixture density for the erosional check) from `two_phase` data; screening level, no flow-regime map.
+* **Vibration screening:** rho v^2 of gas / mixture lines against two rule-of-thumb thresholds - a screening flag, not an Energy Institute assessment.
+* **Fatigue:** `project.cycles` sets the B31.3 stress-range reduction factor f = 6 N^-0.2.
+* **Automatic expansion joint** (`joints_auto`, off by default): when no loop fits, an axial joint at the middle of the longest straight run, capacity from the growth x 1.3; the nozzles act as main anchors (checked against their allowables, flagged by QC); logged in the stress log.
+* **Safety spacing** (`process/spacing.py`): categories (pump, vessel, exchanger, storage, compressor, fired, flare, building) and a distance table - **placeholder values**, replace through `project.spacing_table`; warnings only (the layout engine does not use the table yet).
+
+## Deployment
+* `Dockerfile` and `docker-compose.yml` (data volume `/data`, health check `/api/health`, runs as a non-root user). Put it behind your HTTPS reverse proxy.
+* **Single sign-on through the proxy:** set `AUTOPLANT_TRUSTED_USER_HEADER` (e.g. `X-Forwarded-User`) **and** `AUTOPLANT_TRUSTED_PROXIES` (the proxy's client address(es)); the header is honoured only from those addresses. Users are created on first sight with an unusable password and the role `AUTOPLANT_SSO_DEFAULT_ROLE` (default viewer) or the value of `AUTOPLANT_TRUSTED_ROLE_HEADER` (viewer | editor | admin). OIDC / SAML itself is the proxy's job (oauth2-proxy, Keycloak gatekeeper, Apache mod_auth_openidc ...).
+* **Backup / restore:** `autoplant-backup backup <data_dir> <name-{date}.zip> --keep N` (consistent SQLite online backup + project folders, safe while the server runs), `autoplant-backup restore <zip> <empty dir>` (integrity check, rejects unsafe paths).
+* Still single-node: SQLite on one server and in-process jobs (no job queue, no horizontal scaling).
+
 ## Drawings and the drawing standard
 ```bash
 autoplant plant.xml -o out --outputs iso_pdf,iso_svg,iso_dxf,ga_pdf,ga_dxf --drawing-standard my_standard.json
@@ -235,10 +252,9 @@ Without it, STEP is skipped with a clear message; everything else still runs.
 * The team database is SQLite on one server (fine for a small team, not a multi-node deployment).
 
 ## Roadmap
-1. **Validate on a real project** (your P&ID, line list, spec, equipment data, an engineer-built model and a stress report to compare) - nothing here has been checked against real project data yet; design rules, material tables, catalogues and the drawing standard are placeholders until then.
-2. Reference-deliverable matching: drawing / isometric / BOM formats to your standard.
-3. Valve / fitting pressure-temperature ratings, relief-valve sizing, pump hydraulics (NPSH), two-phase lines.
-4. API 610 / 617 / 661 nozzle rules and local shell stress (WRC), automatic expansion-joint placement, buried pipe, fatigue, flow-induced vibration.
-5. Time-history surge for networks (FSI, cavitation); PDF recognition with symbol detection for scanned drawings.
-6. Cable trays, HVAC, instruments, electrical, underground; plot-plan rules (safety distances, hazardous areas); structural analysis beyond the member checks.
-7. Multi-node deployment, SSO, job queue, backups; desktop / mobile packaging.
+1. **Validate on a real project** (your P&ID, line list, spec, equipment data, an engineer-built model and a stress report to compare) - nothing here has been checked against real project data yet; design rules, material tables, catalogues, spacing table and the drawing standard are placeholders until then.
+2. Reference-deliverable matching: drawing / isometric / BOM formats to your standard (needs your reference set).
+3. API 610 / 617 / 661 nozzle rules and local shell stress (WRC 107 / 297) - need the standards' tables; buried pipe; fluid-structure interaction and cavitation in the surge model; two-phase / flashing relief; relief-network calculations.
+4. Layout engine that uses the spacing table and the maintenance zones; PDF recognition with symbol detection for scanned drawings.
+5. Cable trays, HVAC, instruments, electrical, underground; structural analysis beyond the member checks.
+6. Multi-node deployment (job queue, PostgreSQL), desktop / mobile packaging.

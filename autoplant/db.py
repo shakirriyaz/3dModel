@@ -90,6 +90,20 @@ class Store:
             c.execute("insert into sessions values(?,?,?)", (tok, u["id"], time.time() + SESSION_HOURS * 3600))
             return tok, {"id": u["id"], "username": u["username"], "role": u["role"]}
 
+    def sso_user(self, username: str, role: str | None, default_role: str = "viewer") -> dict:
+        """User asserted by a trusted reverse proxy (see web/projects.py): created on first sight with an unusable password; `role` (when the proxy supplies one) is applied every time."""
+        username = username.strip()
+        with self.conn() as c:
+            u = c.execute("select id, username, role from users where username=?", (username,)).fetchone()
+            if u is None:
+                r = role if role in ROLES else (default_role if default_role in ROLES else "viewer")
+                cur = c.execute("insert into users(username, pw_hash, role, created) values(?,?,?,?)", (username, hash_pw(secrets.token_urlsafe(32)), r, time.time()))
+                return {"id": cur.lastrowid, "username": username, "role": r}
+            if role in ROLES and role != u["role"]:
+                c.execute("update users set role=? where id=?", (role, u["id"]))
+                return {"id": u["id"], "username": u["username"], "role": role}
+            return dict(u)
+
     def user_for_token(self, token: str | None) -> dict | None:
         if not token:
             return None

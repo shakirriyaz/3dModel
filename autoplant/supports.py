@@ -107,6 +107,9 @@ class Run:
             sv = self._s_of(p)
             f = self.dm.ftf(vt)
             self.zones.append((sv - f / 2 - HUB, sv + f / 2 + HUB, "valve", vt))
+        for j in ln.expansion_joints:                           # no support inside a bellows
+            h = float(j.get("length_mm", 400.0)) / 2
+            self.zones.append((float(j["s"]) - h, float(j["s"]) + h, "joint", None))
         self.taps = []
         for other in prj.lines:
             if other.branch_of == ln.id:

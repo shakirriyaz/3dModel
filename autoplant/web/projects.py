@@ -25,7 +25,25 @@ def store(request: Request) -> Store:
     return st
 
 
+def _trusted_user(request: Request, st: Store) -> dict | None:
+    """Single sign-on through a reverse proxy that authenticates users (OIDC / SAML / Kerberos ...) and passes the name in a header.
+    Enabled only when AUTOPLANT_TRUSTED_USER_HEADER and AUTOPLANT_TRUSTED_PROXIES (comma-separated client IPs of the proxy) are set; the header is honoured ONLY for requests
+    that come from those addresses (anyone else can forge it). Optional: AUTOPLANT_TRUSTED_ROLE_HEADER (viewer | editor | admin), AUTOPLANT_SSO_DEFAULT_ROLE (default viewer)."""
+    hdr = os.environ.get("AUTOPLANT_TRUSTED_USER_HEADER", "")
+    proxies = {p.strip() for p in os.environ.get("AUTOPLANT_TRUSTED_PROXIES", "").split(",") if p.strip()}
+    if not hdr or not proxies or request.client is None or request.client.host not in proxies:
+        return None
+    name = request.headers.get(hdr, "").strip()
+    if not name or len(name) > 120:
+        return None
+    rh = os.environ.get("AUTOPLANT_TRUSTED_ROLE_HEADER", "")
+    return st.sso_user(name, request.headers.get(rh, "").strip().lower() if rh else None, os.environ.get("AUTOPLANT_SSO_DEFAULT_ROLE", "viewer"))
+
+
 def user(request: Request, st: Store = Depends(store)) -> dict:
+    sso = _trusted_user(request, st)
+    if sso is not None:
+        return sso
     auth = request.headers.get("authorization", "")
     tok = auth[7:] if auth.lower().startswith("bearer ") else request.cookies.get("ap_token")
     u = st.user_for_token(tok)

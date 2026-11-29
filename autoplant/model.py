@@ -28,6 +28,10 @@ class Equipment(BaseModel):
     elevation: Optional[float] = None
     area: Optional[str] = None        # unit/area tag; areas are laid out one after another along X
     position: Optional[tuple[float, float]] = None   # fixed centre x,y (else auto-placed)
+    operating_pressure_bar: Optional[float] = None   # barg in the vessel (NPSH source pressure); None -> atmospheric
+    liquid_level_mm: Optional[float] = None          # liquid level above grade (NPSH); None -> half the vessel height (ASSUMED)
+    npshr_m: Optional[float] = None                  # pump required NPSH (m) from the datasheet
+    category: str = ""                               # safety-spacing category override (see autoplant/process/spacing.py)
     nozzles: list[Nozzle] = []
 
     def box(self) -> tuple[Vec, Vec]:
@@ -52,6 +56,9 @@ class Line(BaseModel):
     valves: list[str] = []                # e.g. ["gate", "check"]
     design_temp_c: Optional[float] = None        # for stress analysis; None -> project default / no thermal case
     design_pressure_bar: Optional[float] = None  # barg
+    relief: Optional[dict] = None                # relief-valve data for the valve on this line (see autoplant/process/relief.py)
+    two_phase: Optional[dict] = None             # {flow_kg_h, vapor_fraction, rho_l, rho_g, mu_l_cp, mu_g_cp} for two-phase pressure drop
+    vapor_pressure_bar: Optional[float] = None   # liquid vapour pressure (bara) at the pumping temperature, for NPSH
     flow_m3h: Optional[float] = None             # actual volumetric flow (m3/h) for line sizing; None -> not sized
     expansion_joints: list[dict] = []            # axial bellows: {s, length_mm, rate_n_mm, lateral_rate_n_mm, capacity_mm, area_mm2}
     insulation_mm: Optional[float] = None        # insulation thickness (adds to the clash radius and the weight); None -> none for routing, the design-rule default for weights
@@ -132,6 +139,9 @@ class Project(BaseModel):
     spec_source: dict = {}                   # {name, sha1, imported_at, warnings: [...]}
     supports: list[Support] = []
     install_temp_c: float = 20.0
+    cycles: int = 7000                      # full thermal cycles over the life (B31.3 stress range reduction factor f = 6 N^-0.2, 1.0 up to 7000)
+    joints_auto: bool = False               # when loops cannot fix an expansion overstress, try an axial expansion joint with main anchors
+    spacing_table: dict = {}                # overrides of the safety-distance table (m): {"a|b": distance}
     platforms: list[dict] = []              # generated access platforms / ladders / stairs (autoplant.structure)
     platforms_auto: bool = True
     nozzle_allow_per_nps: dict = {}         # equipment kind -> [N, N*m] per NPS inch (overrides the design-rule table)

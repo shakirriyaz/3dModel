@@ -49,6 +49,10 @@ def build_model(prj: Project, standard: str | None = None, keep: dict | None = N
             sres, log2 = st_flex.add_loops(prj, routes, std, sres, log)
             log = log + log2
             sres = st_springs.auto_springs(prj, routes, std, sres, log)
+        if prj.joints_auto and any(ls.r_exp > 1.0 for ls in sres.lines.values()):
+            from .stress import flex as st_flex2
+            sres, log3 = st_flex2.add_joints(prj, routes, std, sres, log)
+            log = log + log3
         sres = st_dyn.auto_snubbers(prj, routes, std, sres, log)
         unmatched = st_external.apply_loads(prj)
         if unmatched:

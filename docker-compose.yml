@@ -1,0 +1,14 @@
+# docker compose up -d      (put it behind your HTTPS reverse proxy; for SSO see the README "Deployment" section)
+services:
+  autoplant:
+    build: .
+    restart: unless-stopped
+    ports: ["8000:8000"]
+    volumes: ["autoplant-data:/data"]
+    environment:
+      # AUTOPLANT_TRUSTED_USER_HEADER: X-Forwarded-User      # single sign-on through the proxy ...
+      # AUTOPLANT_TRUSTED_PROXIES: 172.18.0.1                # ... ONLY from these client addresses
+      # AUTOPLANT_TRUSTED_ROLE_HEADER: X-Forwarded-Role
+      AUTOPLANT_SSO_DEFAULT_ROLE: viewer
+volumes:
+  autoplant-data:

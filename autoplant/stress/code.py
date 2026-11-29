@@ -88,3 +88,8 @@ class Rule:
 
 def rule_for(prj) -> Rule:
     return Rule(getattr(prj, "stress_code", "B31.3"), getattr(prj, "smys_mpa", 245.0), getattr(prj, "design_factor", 0.72))
+
+
+def cycle_factor(n_cycles: int) -> float:
+    """B31.3 302.3.5(c): f = 6 N^-0.2 (1.0 up to 7000 full cycles, never below 0.15)."""
+    return max(0.15, min(1.0, 6.0 * max(float(n_cycles), 1.0) ** -0.2))

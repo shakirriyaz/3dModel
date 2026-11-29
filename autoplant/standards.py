@@ -116,6 +116,11 @@ class Profile(BaseModel):
     ladder_max_height_mm: float = 3000.0             # above this a stair is used
     stair_angle_deg: float = 38.0
     stair_width_mm: float = 900.0
+    # --- process checks (PLACEHOLDER defaults)
+    npsh_margin_m: float = 1.0
+    fiv_rho_v2_screen: float = 5000.0                # kg/(m s2): above this the gas / mixture line is screened for flow-induced vibration (rule of thumb)
+    fiv_rho_v2_high: float = 15000.0
+    two_phase_max_dp_bar_100m: float = 0.5
     # --- hydrotest and wind (PLACEHOLDER defaults)
     hydro_pressure_factor: float = 1.5               # test pressure = factor x design pressure (B31.3 345.4.2, before the temperature correction)
     hydro_stress_factor: float = 1.35                # hydro stress limit = factor x cold allowable Sc (proxy for 90 % yield, which is not in the material table)

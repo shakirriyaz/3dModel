@@ -435,10 +435,19 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 d_ /= np.linalg.norm(d_)
                 di = prj.dims(ln).od - 2 * prj.dims(ln).wall
                 pg = ln.design_pressure_bar if ln.design_pressure_bar is not None else std.default_design_pressure_bar
+                basis = "screening formula, replace with the relief-system calculation"
                 thrust = std.psv_dynamic_factor * 1.26 * (pg * 0.1 + 0.101) * math.pi / 4 * di * di          # N (screening estimate, see README)
+                if ln.relief and ln.relief.get("fluid") in ("gas", "steam"):
+                    try:
+                        from ..process import relief as _rl
+                        jt = _rl.jet_thrust(ln.relief, math.pi / 4 * di * di)
+                        thrust = std.psv_dynamic_factor * jt["thrust_n"]
+                        basis = f"momentum balance of the {jt['regime']} jet at {jt['mass_flow_kg_s']:.1f} kg/s, DLF {std.psv_dynamic_factor:g}"
+                    except (KeyError, ValueError, ZeroDivisionError):
+                        pass
                 f_ = -d_ * thrust
                 cases.append((f"PSV THRUST {lid}", (0.0, 0.0, 0.0), {key_to_idx[(lid, round(r_.L, 1))]: np.array([f_[0], f_[1], f_[2], 0.0, 0.0, 0.0])}, None))
-                result.occ_notes.append(f"{lid}: relief-valve thrust estimated at {thrust / 1000:.1f} kN (screening formula, replace with the relief-system calculation)")
+                result.occ_notes.append(f"{lid}: relief-valve thrust estimated at {thrust / 1000:.1f} kN ({basis})")
     th_events = [ev for ev in (prj.transients or []) if ev.get("type") == "base_acceleration" or ev.get("line") in runs]
     if cases or rs_on or th_events:
         result.occ_enabled = True
@@ -585,7 +594,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
     # ---- summarise per line
     for lid, r_ in runs.items():
         ls = result.lines[lid]
-        f = (std.cycle_factor if hasattr(std, "cycle_factor") else 1.0)
+        f = min(std.cycle_factor if hasattr(std, "cycle_factor") else 1.0, code.cycle_factor(getattr(prj, "cycles", 7000)))
         seen = {}
         for (l2, s), idx in key_to_idx.items():
             if l2 != lid or idx not in per_node:

@@ -20,6 +20,8 @@ def hot(name, temp=250.0, pressure=20.0, autofix=True, autoloops=False):
     prj = load_project(f"{EX}/{name}")
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
+    for r_ in prj.specs["A1"].valves + prj.specs["A1"].flanges:
+        r_.rating = "1500#"
     prj.stress_autofix = autofix
     prj.stress_autoloops = autoloops
     for l in prj.lines:
@@ -100,6 +102,8 @@ def straight_project(temp):
         lines=[Line(id="S1", **{"from": "A.N1"}, to="B.N2", nps=4.0, spec="A1", design_temp_c=temp, design_pressure_bar=0.0)])
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
+    for r_ in prj.specs["A1"].valves + prj.specs["A1"].flanges:
+        r_.rating = "1500#"
     prj.rack.enabled = False
     prj.stress_autoloops = False                    # this is the physics benchmark: keep the pipe straight
     return prj

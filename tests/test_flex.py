@@ -17,6 +17,8 @@ def hot(name="three_units_rack.json", temp=250.0, pressure=20.0, loops=True):
     prj = load_project(f"{EX}/{name}")
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
+    for r_ in prj.specs["A1"].valves + prj.specs["A1"].flanges:
+        r_.rating = "1500#"
     prj.stress_autoloops = loops
     for l in prj.lines:
         l.spec, l.design_temp_c, l.design_pressure_bar = "A1", temp, pressure
@@ -152,6 +154,8 @@ def test_a_straight_anchored_pipe_gets_a_loop():
         lines=[Line(id="S1", **{"from": "A.N1"}, to="B.N2", nps=6.0, spec="A1", design_temp_c=250.0, design_pressure_bar=10.0)])
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
+    for r_ in prj.specs["A1"].valves + prj.specs["A1"].flanges:
+        r_.rating = "1500#"
     prj.rack.enabled = False
     prj.stress_autoloops = False
     std, routes, rep = build_model(prj)

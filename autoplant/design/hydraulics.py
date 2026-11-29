@@ -54,3 +54,36 @@ def equivalent_length_m(points, valves, d_in_mm: float) -> float:
     n_elb = max(len(points) - 2, 0)
     le = (n_elb * ELBOW_LE_D + sum(LE_D.get(v, 10) for v in valves)) * d_in_mm / 1000.0
     return straight + le
+
+
+def two_phase(tp: dict, d_in_mm: float, equiv_length_m: float) -> dict:
+    """Two-phase pressure drop by the Lockhart-Martinelli / Chisholm method (separated flow), plus the homogeneous mixture density and velocity.
+    tp: flow_kg_h (total), vapor_fraction (mass), rho_l, rho_g (kg/m3), mu_l_cp, mu_g_cp.  Screening level (+-30-50 %); no flow-regime map, no elevation head."""
+    W = float(tp["flow_kg_h"]) / 3600.0
+    x = float(tp["vapor_fraction"])
+    if not 0.0 < x < 1.0:
+        raise ValueError("vapor_fraction must be between 0 and 1 (exclusive)")
+    rl, rg = float(tp["rho_l"]), float(tp["rho_g"])
+    ml, mg = float(tp.get("mu_l_cp", 1.0)) * 1e-3, float(tp.get("mu_g_cp", 0.012)) * 1e-3
+    D = d_in_mm / 1000.0
+    A = math.pi / 4 * D * D
+
+    def single(Wp, rho, mu):
+        v = Wp / (rho * A)
+        re_ = rho * v * D / mu
+        f = friction_factor(re_, d_in_mm)
+        return v, re_, f * rho * v * v / 2.0 / D                           # Pa / m
+    vl, rel, dpl = single(W * (1 - x), rl, ml)
+    vg, reg, dpg = single(W * x, rg, mg)
+    X = math.sqrt(dpl / dpg) if dpg > 0 else 1e9
+    C = 20.0 if (rel > 2000 and reg > 2000) else (12.0 if rel < 2000 <= reg else (10.0 if reg < 2000 <= rel else 5.0))
+    phi2 = 1.0 + C / X + 1.0 / (X * X)
+    dp_per_m = phi2 * dpl / 1e5                                            # bar / m
+    rho_m = 1.0 / (x / rg + (1 - x) / rl)
+    v_m = W / (rho_m * A)
+    return {"X": X, "C": C, "phi_l2": phi2, "dp_bar_per_100m": dp_per_m * 100.0, "dp_bar": dp_per_m * equiv_length_m, "rho_mix": rho_m, "velocity_ms": v_m,
+            "erosional_ms": erosional_velocity_ms(rho_m), "rho_v2": rho_m * v_m * v_m, "re_liquid": rel, "re_gas": reg}
+
+
+def rho_v2(density: float, velocity: float) -> float:
+    return density * velocity * velocity

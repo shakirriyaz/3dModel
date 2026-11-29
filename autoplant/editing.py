@@ -176,6 +176,28 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
                 if v is not None and not 0 <= v <= 10:
                     raise EditError("slope must be between 0 and 10 %")
                 ln.slope_pct = v
+            if "vapor_pressure" in op:
+                ln.vapor_pressure_bar = None if op["vapor_pressure"] in (None, "") else float(op["vapor_pressure"])
+            if "relief" in op:
+                from .process import relief as _rl
+                if op["relief"]:
+                    try:
+                        _rl.required_area(op["relief"])
+                    except (KeyError, ValueError, TypeError) as e:
+                        raise EditError(f"invalid relief data: {e}")
+                    ln.relief = dict(op["relief"])
+                else:
+                    ln.relief = None
+            if "two_phase" in op:
+                from .design import hydraulics as _hy
+                if op["two_phase"]:
+                    try:
+                        _hy.two_phase(op["two_phase"], 100.0, 10.0)
+                    except (KeyError, ValueError, TypeError) as e:
+                        raise EditError(f"invalid two-phase data: {e}")
+                    ln.two_phase = dict(op["two_phase"])
+                else:
+                    ln.two_phase = None
             if "flow" in op:
                 ln.flow_m3h = None if op["flow"] in (None, "") else float(op["flow"])
                 if ln.flow_m3h is not None and ln.flow_m3h <= 0:
@@ -234,6 +256,13 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
                 if op["code"] not in ("B31.3", "B31.1", "EN13480", "B31.4", "B31.8"):
                     raise EditError("code must be one of B31.3, B31.1, EN13480, B31.4, B31.8")
                 prj.stress_code = op["code"]
+            if "joints" in op:
+                prj.joints_auto = bool(op["joints"])
+            if "cycles" in op:
+                v = int(op["cycles"])
+                if v < 1 or v > 10 ** 9:
+                    raise EditError("cycles must be between 1 and 1e9")
+                prj.cycles = v
             if "smys" in op:
                 v = float(op["smys"])
                 if not 100 <= v <= 1000:
@@ -300,6 +329,30 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
             if "offset" in op:
                 nz.offset = tuple(op["offset"])
             dirty |= _lines_of(prj, e.id)
+        elif kind == "set_spacing":
+            tbl = dict(prj.spacing_table)
+            a, b = str(op.get("a", "")).lower(), str(op.get("b", "")).lower()
+            if not a or not b:
+                raise EditError("give the two categories a and b")
+            key = "|".join(sorted((a, b)))
+            if op.get("distance") is None:
+                tbl.pop(key, None)
+            else:
+                d = float(op["distance"])
+                if d < 0 or d > 500:
+                    raise EditError("distance must be between 0 and 500 m")
+                tbl[key] = d
+            prj.spacing_table = tbl
+        elif kind == "set_equipment_process":
+            e = prj.eq(op["equipment"])
+            for key, attr in (("operating_pressure", "operating_pressure_bar"), ("liquid_level", "liquid_level_mm"), ("npshr", "npshr_m")):
+                if key in op:
+                    v = None if op[key] in (None, "") else float(op[key])
+                    if v is not None and key != "operating_pressure" and v < 0:
+                        raise EditError(f"{key} must be >= 0")
+                    setattr(e, attr, v)
+            if "category" in op:
+                e.category = str(op["category"])
         elif kind == "set_nozzle_allowables":
             if "equipment" in op:
                 e = prj.eq(op["equipment"])

@@ -36,6 +36,11 @@ def workspace(job: str):
     return (STATIC / "workspace.html").read_text().replace("__MODE__", "job").replace("__ID__", job)
 
 
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
 @app.get("/api/lists-template")
 def lists_template():
     from ..io_lists import template_xlsx

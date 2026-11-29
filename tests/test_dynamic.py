@@ -81,6 +81,8 @@ def riser_project(**kw):
         lines=[Line(id="S1", **{"from": "A.N1"}, to="B.N2", nps=8.0, spec="A1", design_temp_c=300.0, design_pressure_bar=10.0)])
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
+    for r_ in prj.specs["A1"].valves + prj.specs["A1"].flanges:
+        r_.rating = "1500#"
     prj.rack.enabled = False
     prj.stress_autoloops = False
     for k, v in kw.items():
@@ -152,6 +154,8 @@ def seismic():
     prj = load_project(f"{EX}/three_units_rack.json")
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
+    for r_ in prj.specs["A1"].valves + prj.specs["A1"].flanges:
+        r_.rating = "1500#"
     for l in prj.lines:
         l.spec = "A1"
     prj.seismic_g = 1.2
@@ -177,6 +181,8 @@ def test_without_snubbers_the_same_model_fails_the_occasional_check():
     prj = load_project(f"{EX}/three_units_rack.json")
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
+    for r_ in prj.specs["A1"].valves + prj.specs["A1"].flanges:
+        r_.rating = "1500#"
     for l in prj.lines:
         l.spec = "A1"
     prj.seismic_g = 1.2

@@ -218,3 +218,78 @@ def add_loops(prj: Project, routes: dict, std: Profile, result: analysis.StressR
                              "- re-route by hand or add equipment-side flexibility")
     final = analysis.analyze(prj, routes, std) if changed else result
     return final, new_log
+
+
+def add_joints(prj: Project, routes: dict, std: Profile, result: analysis.StressResult, log: list) -> tuple[analysis.StressResult, list]:
+    """Last resort for a line that is still over its expansion limit (no loop fits): an axial expansion joint in the middle of the longest straight horizontal run, capacity from the
+    growth of that run x 1.3 (rounded up to 5 mm). The line is anchored at both ends by its nozzles, so they are the main anchors and take the pressure thrust - this is checked against the
+    nozzle allowables and flagged by QC; add anchors by hand where the equipment cannot take it. Kept only if the line passes, the joint stays within its capacity, nozzle limits hold and no other
+    line in the network gets worse. Off by default (`project.joints_auto`)."""
+    new_log: list = []
+    if not prj.joints_auto:
+        return result, new_log
+    nets = analysis.networks(prj)
+    by = {l.id: l for l in prj.lines}
+    changed = False
+    from . import nozzle as nzl
+    failing = sorted([lid for lid, ls in result.lines.items() if ls.r_exp > 1.0 and not ls.note], key=lambda l: -result.lines[l].r_exp)
+    for lid in failing:
+        ln, rt = by[lid], routes[lid]
+        if ln.supports_manual or rt.status != "routed" or ln.expansion_joints:
+            continue
+        net = next(n for n in nets if any(l.id == lid for l in n))
+        base = sloop._evaluate(prj, routes, std, net)
+        if base is None or base.lines[lid].r_exp <= 1.0:
+            continue
+        ls0 = base.lines[lid]
+        ok_before = {l.id for l in net if base.lines[l.id].r_exp <= 1.0 and base.lines[l.id].r_sus <= 1.0}
+        run = sup.Run(prj, ln, rt, std)
+        growth, _ = scheck.recommended_leg(prj, ln, rt, std, ls0)
+        # longest straight horizontal stretch
+        best, i = None, 0
+        while i < len(run.pts) - 1:
+            j = i
+            while j + 1 < len(run.pts) - 1 and sup._same_axis(run.pts[j], run.pts[j + 1], run.pts[j + 2]):
+                j += 1
+            horiz = abs(run.pts[j + 1][2] - run.pts[i][2]) < 1e-6 and abs(run.pts[i + 1][2] - run.pts[i][2]) < 1e-6
+            lo, hi = run.cum[i], run.cum[j + 1]
+            if horiz and (best is None or hi - lo > best[1] - best[0]):
+                best = (lo, hi)
+            i = j + 1
+        if best is None:
+            continue
+        lo, hi = best
+        half = 200.0
+        cap = max(std.ej_default_capacity_mm, math.ceil(1.3 * abs(growth) / 5.0) * 5.0)
+        mid = (lo + hi) / 2
+        cands = []
+        for k in range(0, int((hi - lo) / 2 / 250)):
+            for sg in (1, -1):
+                s = mid + sg * k * 250.0
+                if lo + 600 + half < s < hi - 600 - half and all(run.free(x) for x in (s - half, s, s + half)):
+                    cands.append(s)
+        old_sups = list(prj.supports)
+        done = False
+        for s in cands[:6]:
+            ln.expansion_joints = [{"s": s, "length_mm": 2 * half, "rate_n_mm": 150.0 * ln.nps, "capacity_mm": cap}]
+            try:
+                prj.supports = sup.generate(prj, routes, std, only={lid})
+                res = sloop._evaluate(prj, routes, std, net)
+            except Exception:
+                res = None
+            good = res is not None and all(res.lines[l.id].r_exp <= 1.0 and res.lines[l.id].r_sus <= 1.0 and res.lines[l.id].sag_mm <= std.sag_limit_mm + 1e-6 for l in net if l.id in ok_before or l.id == lid)
+            if good:
+                good = all(abs(j["axial_mm"]) <= j["capacity_mm"] for j in res.joints) and not any(nzl.ratio(prj, std, n) > 1.0 for n in res.nozzles if n["line"] in {l.id for l in net})
+            if good:
+                new_log.append({"network": net[0].id, "line": lid, "iteration": "joint", "kind": "joint",
+                                "action": f"added an axial expansion joint at s={s / 1000:.1f} m (capacity {cap:g} mm) (the equipment nozzles act as the main anchors and take its pressure thrust)",
+                                "worst_before": round(float(ls0.r_exp), 3), "worst_after": round(float(res.lines[lid].r_exp), 3)})
+                done = changed = True
+                break
+            ln.expansion_joints = []
+            prj.supports = list(old_sups)
+        if not done:
+            ln.expansion_joints = []
+            prj.supports = list(old_sups)
+            prj.notes.append(f"expansion joint for {lid}: no position in the longest straight run passed (needed capacity ~{cap:g} mm)")
+    return (analysis.analyze(prj, routes, std) if changed else result), new_log
