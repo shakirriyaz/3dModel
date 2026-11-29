@@ -45,6 +45,8 @@ class LineStress:
     worst_sus: tuple | None = None
     worst_exp: tuple | None = None
     max_growth_mm: float = 0.0
+    r_hydro: float = 0.0                     # hydrotest stress / (hydro_stress_factor x Sc); 0 when not evaluated
+    worst_hydro: tuple | None = None
     r_occ: float = 0.0                       # (sustained + occasional) stress / (k Sh); 0 when no occasional case is evaluated
     worst_occ: tuple | None = None
     nodes: list = field(default_factory=list)
@@ -58,6 +60,7 @@ class StressResult:
     nozzles: list = field(default_factory=list)
     failed_networks: list = field(default_factory=list)
     occ_enabled: bool = False
+    hydro_enabled: bool = False
     occ_notes: list = field(default_factory=list)
 
 
@@ -329,7 +332,23 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
     if gsei > 0:
         az = gsei * std.seismic_vertical_ratio
         for nm, (ax, ay) in (("+X", (gsei, 0.0)), ("-X", (-gsei, 0.0)), ("+Y", (0.0, gsei)), ("-Y", (0.0, -gsei))):
-            cases.append((f"SEISMIC {nm}", (ax, ay, az), None))
+            cases.append((f"SEISMIC {nm}", (ax, ay, az), None, None))
+    vwind = float(getattr(prj, "wind_speed_ms", 0.0) or 0.0)
+    if vwind > 0:
+        import dataclasses
+        q = 0.5 * std.wind_air_density * vwind ** 2                              # N/m2 at the reference height
+        for nm, wv in (("+X", (1.0, 0.0)), ("-X", (-1.0, 0.0)), ("+Y", (0.0, 1.0)), ("-Y", (0.0, -1.0))):
+            welems = []
+            for el, meta in zip(elems, elem_meta):
+                a_, b_ = np.array(nodes[el.n1], float), np.array(nodes[el.n2], float)
+                ex = (b_ - a_) / max(np.linalg.norm(b_ - a_), 1e-9)
+                proj = math.sqrt(max(1.0 - (ex[0] * wv[0] + ex[1] * wv[1]) ** 2, 0.0))        # only the component of the wind normal to the pipe axis
+                kz = max(0.7, (max((a_[2] + b_[2]) / 2, 1.0) / std.wind_reference_height_mm) ** (2.0 / 7.0))
+                d_eff = meta["d"] + 2 * std.insulation_thickness_mm
+                f = q * kz * std.wind_drag_coefficient * d_eff * 1e-6 * proj           # N/mm
+                welems.append(dataclasses.replace(el, w_x=wv[0] * f, w_y=wv[1] * f))
+            cases.append((f"WIND {nm}", (0.0, 0.0, 0.0), None, welems))
+        result.occ_notes.append(f"wind {vwind:g} m/s at {std.wind_reference_height_mm / 1000:g} m, Cd {std.wind_drag_coefficient:g} (static drag on the pipe; no gust factor / shielding)")
     if getattr(prj, "psv_thrust", False):
         for lid, r_ in runs.items():
             ln = by[lid]
@@ -340,7 +359,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 pg = ln.design_pressure_bar if ln.design_pressure_bar is not None else std.default_design_pressure_bar
                 thrust = std.psv_dynamic_factor * 1.26 * (pg * 0.1 + 0.101) * math.pi / 4 * di * di          # N (screening estimate, see README)
                 f_ = -d_ * thrust
-                cases.append((f"PSV THRUST {lid}", (0.0, 0.0, 0.0), {key_to_idx[(lid, round(r_.L, 1))]: np.array([f_[0], f_[1], f_[2], 0.0, 0.0, 0.0])}))
+                cases.append((f"PSV THRUST {lid}", (0.0, 0.0, 0.0), {key_to_idx[(lid, round(r_.L, 1))]: np.array([f_[0], f_[1], f_[2], 0.0, 0.0, 0.0])}, None))
                 result.occ_notes.append(f"{lid}: relief-valve thrust estimated at {thrust / 1000:.1f} kN (screening formula, replace with the relief-system calculation)")
     if cases:
         result.occ_enabled = True
@@ -355,9 +374,9 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                     snub_meta.append({"tag": sp_.id, "line": lid, "axis": ax_i, "node": key_to_idx[(lid, round(sp_.s, 1))]})
         if spring_at:
             spring_state("occ")
-        fr_occ = S.Frame(nodes, elems, restr + snub_r, loads)
         n_base = len(restr)
-        for cname, acc, extra in cases:
+        for cname, acc, extra, cel in cases:
+            fr_occ = S.Frame(nodes, cel if cel is not None else elems, restr + snub_r, loads)
             try:
                 oc = S.solve(fr_occ, weight=True, thermal=False, accel=acc, extra=extra)
             except ValueError:
@@ -382,6 +401,40 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 rr = oc.reactions[ri]
                 cur = occ_react.get(ri, np.zeros(6))
                 occ_react[ri] = np.maximum(cur, np.abs(rr))
+    # ---- hydrotest: water-filled, ambient, test pressure, springs pinned (rigid), no thermal, snubbers free
+    hydro_node: dict = {}
+    hydro_react: dict = {}
+    if getattr(prj, "hydrotest", False):
+        import dataclasses
+        result.hydro_enabled = True
+        helems = []
+        for el, meta in zip(elems, elem_meta):
+            w = sup.weights(prj, by[meta["line"]], std)
+            helems.append(dataclasses.replace(el, w_down=(w["pipe"] + w["hydro"] + w["ins"]) * G_ACC / 1000.0))
+        if spring_at:
+            spring_state("rigid")
+        try:
+            hy = S.solve(S.Frame(nodes, helems, restr, loads), weight=True, thermal=False)
+        except ValueError:
+            hy = None
+            result.occ_notes.append(f"hydrotest case could not be solved for network {net[0].id}")
+        if hy is not None:
+            for ei, (el, meta) in enumerate(zip(elems, elem_meta)):
+                P_t = result.lines[meta["line"]].pressure_bar * 0.1 * std.hydro_pressure_factor
+                for end, nidx in ((0, el.n1), (1, el.n2)):
+                    f = hy.end_forces[ei][6 * end:6 * end + 6]
+                    kind_, nrm, ii, io = node_kind.get(nidx, ("straight", None, 1.0, 1.0))
+                    Mb = np.array([0.0, f[4], f[5]])
+                    if nrm is None:
+                        mi, mo = 0.0, float(np.linalg.norm(Mb))
+                    else:
+                        Mg = sus.axes[ei].T @ Mb
+                        mi = abs(float(Mg @ nrm))
+                        mo = math.sqrt(max(float(Mg @ Mg) - mi * mi, 0.0))
+                    v = code.sustained(f[0], meta["A"], mi, mo, ii, io, meta["Z"], P_t, meta["d"], meta["t"])
+                    hydro_node[nidx] = max(hydro_node.get(nidx, 0.0), v)
+            for ri in range(len(restr)):
+                hydro_react[ri] = hy.reactions[ri]
     # ---- summarise per line
     for lid, r_ in runs.items():
         ls = result.lines[lid]
@@ -401,6 +454,10 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
             if nr.r_exp > ls.r_exp:
                 ls.r_exp, ls.worst_exp = nr.r_exp, (s, nr.p)
             ls.max_growth_mm = max(ls.max_growth_mm, float(np.linalg.norm(ope.u[idx][:3])))
+            if idx in hydro_node:
+                rh = hydro_node[idx] / (std.hydro_stress_factor * ls.sc) if ls.sc else 0.0
+                if rh > ls.r_hydro:
+                    ls.r_hydro, ls.worst_hydro = rh, (s, nr.p)
             if idx in occ_node:
                 ro = occ_node[idx][0] / (std.occasional_factor * ls.sh) if ls.sh else 0.0
                 if ro > ls.r_occ:
@@ -435,7 +492,8 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                                            "lateral_ope": float(math.hypot(ro[0], ro[1])), "axial_ope": float(abs(ro[0]) + abs(ro[1])),
                                            "lift_off": bool(meta["kind"] not in ("spring", "constant") and not ope.active[ri] and ope.reactions[ri].sum() == 0 and sus.active[ri]),
                                            "moment_ope_nm": float(np.linalg.norm(ro[3:])) / 1000.0,
-                                           "occ_load_n": float(np.linalg.norm(occ_react[ri][:3])) if ri in occ_react else 0.0}
+                                           "occ_load_n": float(np.linalg.norm(occ_react[ri][:3])) if ri in occ_react else 0.0,
+                                           "hydro_load_n": float(hydro_react[ri][2]) if ri in hydro_react else 0.0}
 
 
 def analyze(prj: Project, routes: dict, std: Profile) -> StressResult:
@@ -451,5 +509,5 @@ def analyze(prj: Project, routes: dict, std: Profile) -> StressResult:
                 ls = res.lines.setdefault(l.id, LineStress(l.id))
                 ls.ok, ls.note = False, str(e)
     for lid, ls in res.lines.items():
-        ls.ok = ls.ok and ls.r_sus <= 1.0 and ls.r_exp <= 1.0 and ls.r_occ <= 1.0 and ls.sag_mm <= std.sag_limit_mm + 1e-6
+        ls.ok = ls.ok and ls.r_sus <= 1.0 and ls.r_exp <= 1.0 and ls.r_occ <= 1.0 and ls.r_hydro <= 1.0 and ls.sag_mm <= std.sag_limit_mm + 1e-6
     return res

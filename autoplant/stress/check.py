@@ -108,6 +108,15 @@ def check(prj: Project, routes: dict, std: Profile, res: analysis.StressResult, 
     elif res.occ_notes:
         for note in res.occ_notes:
             add("spring_design", "warning", "stress", note)
+    if res.hydro_enabled:
+        for lid, ls in res.lines.items():
+            if ls.r_hydro > 1.0 and lid in by:
+                s, p = ls.worst_hydro
+                add("stress_hydrotest", "error", lid, f"hydrotest stress (water-filled weight + {std.hydro_pressure_factor:g} x design pressure) is {ls.r_hydro:.0%} of the limit "
+                    f"{std.hydro_stress_factor:g} x Sc={ls.sc:.0f} MPa at s={s / 1000:.1f} m - add temporary supports for the test or more permanent ones", p)
+        sp_ = [t_ for t_, v in res.supports.items() if v["kind"] in ("spring", "constant")]
+        if sp_:
+            add("stress_hydrotest", "warning", "stress", f"{len(sp_)} spring / constant support(s) must be pinned (travel stops) during the hydrotest: " + ", ".join(sp_[:5]) + (" ..." if len(sp_) > 5 else ""))
     ext = prj.stress_external or {}
     for lid, v in ext.get("lines", {}).items():
         for key, label in (("sustained_ratio", "sustained"), ("expansion_ratio", "expansion")):

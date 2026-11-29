@@ -164,7 +164,12 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
                 if g < 0 or g > 3:
                     raise EditError("seismic_g must be between 0 and 3 (g)")
                 prj.seismic_g = g
-            for key, attr in (("psv_thrust", "psv_thrust"), ("springs", "springs_auto"), ("snubbers", "snubbers_auto")):
+            if "wind_speed" in op:
+                v = float(op["wind_speed"])
+                if v < 0 or v > 100:
+                    raise EditError("wind_speed must be between 0 and 100 m/s")
+                prj.wind_speed_ms = v
+            for key, attr in (("hydrotest", "hydrotest"), ("psv_thrust", "psv_thrust"), ("springs", "springs_auto"), ("snubbers", "snubbers_auto")):
                 if key in op:
                     setattr(prj, attr, bool(op[key]))
         elif kind == "reroute":

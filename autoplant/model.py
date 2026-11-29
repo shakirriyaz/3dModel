@@ -126,6 +126,8 @@ class Project(BaseModel):
     springs_auto: bool = True               # lift-off / nozzle-load problems are solved with spring or constant supports
     snubbers_auto: bool = True              # occasional-load overstress is solved with snubbers
     seismic_g: float = 0.0                  # static-equivalent horizontal seismic acceleration (g); 0 = not evaluated
+    wind_speed_ms: float = 0.0              # design wind speed at 10 m (m/s); 0 = no wind case
+    hydrotest: bool = False                 # check the water-filled test condition (weight + test pressure, springs pinned)
     psv_thrust: bool = False                # evaluate relief-valve discharge thrust (screening estimate) on lines with relief valves ending open
     stress_autofix: bool = True              # remediation loop adjusts auto supports when stress checks fail
     stress_external: dict = {}               # imported results from an external stress tool (CAESAR II, AutoPIPE, ...)

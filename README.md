@@ -117,6 +117,12 @@ After supports and the stress loop, any line still over its expansion allowable 
 * Snubbers are free for slow thermal growth and rigid in the occasional cases; static results are unchanged by them (tested). For each failing line the tool tries a snubber (X or Y) at the supports nearest the worst node, keeps the one that reduces the worst ratio most, up to 4 per line, and rejects any whose thermal movement along its axis exceeds 80 % of its stroke. On the rack a snubber sits only at a beam. Size comes from the load (generic series 3-250 kN, placeholder); QC reports idle snubbers, binding, over-capacity and snubbers that need steel not in the model.
 * Not covered: dynamic (response-spectrum / time-history) analysis, wind, water hammer, user-defined load cases, vertical snubbers, spring hangers hung from overhead steel (springs are base-mounted, like rests).
 
+## Hydrotest and wind cases
+Both are off by default (Stress tab: *Hydrotest (on/off)*, *Wind speed...*, or op `set_dynamic` with `hydrotest` / `wind_speed`).
+* **Hydrotest:** water-filled weight (pipe + water + insulation + valves), test pressure = 1.5 x design (`hydro_pressure_factor`), ambient, no thermal, spring / constant supports pinned (treated as rigid; QC lists them as needing travel stops), snubbers free. Limit: `hydro_stress_factor` (1.35) x cold allowable Sc - a **proxy for 90 % yield**, because yield strength is not in the material table; import your material data and set the factor from it. Per-support hydrotest reactions are in the stress report data.
+* **Wind:** static drag on the pipe, q = 0.5 rho V^2, force per length = q x Kz x Cd x (OD + insulation) with Kz = (z/10 m)^(2/7) (not below 0.7), only the wind component normal to each pipe axis, four horizontal directions (+-X, +-Y), combined with weight and pressure and checked like the other occasional cases (<= 1.33 x Sh). Wind and seismic are separate cases (not combined). Automatic snubbers also work against wind.
+* Not covered: gusts / vortex shedding, shielding by equipment or neighbouring pipes, wind on valves and insulation jackets beyond the diameter increase, vertical wind.
+
 ## Drawings and the drawing standard
 ```bash
 autoplant plant.xml -o out --outputs iso_pdf,iso_svg,iso_dxf,ga_pdf,ga_dxf --drawing-standard my_standard.json
@@ -183,6 +189,6 @@ Without it, STEP is skipped with a clear message; everything else still runs.
 ## Roadmap
 1. Your real piping classes through the importer (the sample is only a template); in-app spec editor.
 2. Reference-deliverable matching: drawing/isometric/BOM formats to your (E3D) standard.
-3. Hydrotest and wind cases, response-spectrum / transient dynamics, equipment nozzle allowables (API 610 / vendor), support-steel design, spool-per-sheet fabrication drawings.
+3. Response-spectrum / transient dynamics, equipment nozzle allowables (API 610 / vendor), support-steel design, spool-per-sheet fabrication drawings.
 4. Validate on a real project: your P&ID, line list, spec, equipment data and an engineer-built 3D model to compare against.
 5. P&ID PDF/DWG recognition into DEXPI (public datasets: NORA, PID2Graph).

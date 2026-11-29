@@ -67,6 +67,12 @@ class Profile(BaseModel):
     psv_dynamic_factor: float = 2.0                  # dynamic load factor on the relief-valve thrust
     snubber_stroke_mm: float = 100.0                 # free movement of the snubber each way; thermal travel must stay within 80 % of it
     snubber_max_per_line: int = 4
+    # --- hydrotest and wind (PLACEHOLDER defaults)
+    hydro_pressure_factor: float = 1.5               # test pressure = factor x design pressure (B31.3 345.4.2, before the temperature correction)
+    hydro_stress_factor: float = 1.35                # hydro stress limit = factor x cold allowable Sc (proxy for 90 % yield, which is not in the material table)
+    wind_drag_coefficient: float = 0.7               # circular cylinders (ASCE 7 style, subcritical); use your code's value
+    wind_air_density: float = 1.225                  # kg/m3
+    wind_reference_height_mm: float = 10000.0        # speed given at this height; (z/ref)^(2/7) profile, never below 0.7
 
 
 PROFILES = {

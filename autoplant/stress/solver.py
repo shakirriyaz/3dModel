@@ -132,7 +132,7 @@ def solve(fr: Frame, weight=True, thermal=True, max_iter=40, accel=(0.0, 0.0, 0.
         idx = list(range(6 * el.n1, 6 * el.n1 + 6)) + list(range(6 * el.n2, 6 * el.n2 + 6))
         K[np.ix_(idx, idx)] += T.T @ ke @ T
         wd = el.w_down if weight else 0.0
-        e2 = Elem(el.n1, el.n2, el.E, el.A, el.I, el.nu, el.kflex, wd * (1.0 + accel[2]), el.eps_th if thermal else 0.0, wd * accel[0], wd * accel[1])
+        e2 = Elem(el.n1, el.n2, el.E, el.A, el.I, el.nu, el.kflex, wd * (1.0 + accel[2]), el.eps_th if thermal else 0.0, el.w_x + wd * accel[0], el.w_y + wd * accel[1])
         fe = _fixed_end_local(e2, R, L)
         F[idx] += T.T @ fe
         Rm.append(R), Ls.append(L), kes.append(ke), feqs.append(fe)
