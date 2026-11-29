@@ -19,6 +19,7 @@ def hot(name, temp=250.0, pressure=20.0, autofix=True, autoloops=False):
     """autoloops defaults to False here: these tests cover the support-change loop; expansion loops are tested in test_flex.py."""
     prj = load_project(f"{EX}/{name}")
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
+    prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
     prj.stress_autofix = autofix
     prj.stress_autoloops = autoloops
     for l in prj.lines:
@@ -98,6 +99,7 @@ def straight_project(temp):
         Equipment(id="B", kind="generic", size=(2000, 2000, 3000), elevation=0, position=(11000, 0), nozzles=[Nozzle(id="N2", direction="-x", offset=(-1000, 0, 2500))])],
         lines=[Line(id="S1", **{"from": "A.N1"}, to="B.N2", nps=4.0, spec="A1", design_temp_c=temp, design_pressure_bar=0.0)])
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
+    prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
     prj.rack.enabled = False
     prj.stress_autoloops = False                    # this is the physics benchmark: keep the pipe straight
     return prj

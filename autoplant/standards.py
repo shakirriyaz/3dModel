@@ -57,6 +57,10 @@ class Profile(BaseModel):
     nozzle_force_limit_n: Optional[float] = None     # resultant force limit per nozzle (set from your equipment vendor / API 610 basis)
     nozzle_moment_limit_nm: Optional[float] = None
     stress_loop_max_iterations: int = 8
+    nozzle_allow_per_nps: dict = {}                  # equipment kind -> [N per NPS inch, N*m per NPS inch]; empty = no kind-based allowable (set from API 610 / vendor data)
+    flange_g_factor: float = 1.13                    # gasket reaction diameter G = factor x pipe OD (placeholder; use your flange / gasket dimensions)
+    ej_default_capacity_mm: float = 25.0             # axial movement capacity of an expansion joint when none is given
+    ej_lateral_capacity_fraction: float = 0.4        # lateral movement capacity as a fraction of the axial one
     # --- spring / constant supports and dynamic restraints (PLACEHOLDER defaults)
     spring_variability_limit: float = 0.25           # above this a constant-effort support is selected (common practice, MSS SP-58 style)
     spring_travel_margin: float = 1.2                # selected spring must cover this x the calculated travel

@@ -63,6 +63,7 @@ class StressResult:
     hydro_enabled: bool = False
     modal: list = field(default_factory=list)
     transients: list = field(default_factory=list)
+    joints: list = field(default_factory=list)
     occ_notes: list = field(default_factory=list)
 
 
@@ -86,7 +87,34 @@ def _temp(ln, std):
     return ln.design_temp_c if ln.design_temp_c is not None else std.default_design_temp_c
 
 
+def _nozzle_dir(prj, ref: str):
+    from ..model import split_ref
+    try:
+        eid, nid = split_ref(ref)
+        eq = prj.eq(eid)
+        nz = next((n for n in eq.nozzles if n.id == nid), None)
+    except (KeyError, ValueError):
+        return None
+    if nz is None or nz.direction is None:
+        return None
+    v = np.zeros(3)
+    v["xyz".index(nz.direction[1])] = 1.0 if nz.direction[0] == "+" else -1.0
+    return v
+
+
+def _axial_split(prj, ref, ro) -> dict:
+    """Force along the nozzle axis and bending moment (without the axial torque) of the operating reaction - for the flange-leakage check."""
+    d = _nozzle_dir(prj, ref)
+    if d is None:
+        return {"F_axial_n": float(np.linalg.norm(ro[:3])), "M_bend_nm": float(np.linalg.norm(ro[3:])) / 1000.0}
+    Fa = abs(float(ro[:3] @ d))
+    M = np.asarray(ro[3:])
+    Mb = math.sqrt(max(float(M @ M) - float(M @ d) ** 2, 0.0))
+    return {"F_axial_n": Fa, "M_bend_nm": Mb / 1000.0}
+
+
 def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result: StressResult):
+    rule = code.rule_for(prj)
     by = {l.id: l for l in prj.lines}
     runs = {l.id: sup.Run(prj, l, routes[l.id], std) for l in net if routes.get(l.id) is not None and routes[l.id].status == "routed"}
     if not runs:
@@ -119,6 +147,11 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 F |= {round(z0, 1), round(z1, 1), round((z0 + z1) / 2, 1)}
         for s_ in sups_by.get(lid, []):
             F.add(round(s_.s, 1))
+        for j in ln.expansion_joints:
+            half = float(j.get("length_mm", 400.0)) / 2
+            for sj in (float(j["s"]) - half, float(j["s"]) + half):
+                if 0 < sj < r_.L:
+                    F.add(round(sj, 1))
         for ev in (prj.transients or []):
             if ev.get("line") == lid and ev.get("s") is not None and 0 < float(ev["s"]) < r_.L:
                 F.add(round(float(ev["s"]), 1))
@@ -163,7 +196,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
         wdown = (w["pipe"] + w["op"] + w["ins"]) * G_ACC / 1000.0
         ls = result.lines.setdefault(lid, LineStress(lid))
         line_E[lid] = prop["E_cold"]
-        ls.sh, ls.sc, ls.temp_c, ls.material_source = prop["Sh"], prop["Sc"], T, msrc
+        ls.sh, ls.sc, ls.temp_c, ls.material_source = rule.sus_limit(prop["Sh"]), prop["Sc"], T, msrc
         ls.pressure_bar = ln.design_pressure_bar if ln.design_pressure_bar is not None else std.default_design_pressure_bar
         sorted_f = sorted(F)
         for a, b in zip(sorted_f, sorted_f[1:]):
@@ -181,7 +214,15 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
             for z0, z1, zk, _ in r_.zones:
                 if zk == "valve" and z0 - 0.5 <= mid <= z1 + 0.5:
                     stiff, kind = VALVE_STIFF, "valve"
-            elems.append(S.Elem(na, nb, prop["E_cold"], A * stiff, I * stiff, 0.3, kfl, wdown, eps))
+            A_el, I_el = A * stiff, I * stiff
+            for j in ln.expansion_joints:
+                half = float(j.get("length_mm", 400.0)) / 2
+                if float(j["s"]) - half - 0.5 <= mid <= float(j["s"]) + half + 0.5:
+                    Lj = 2 * half
+                    ra = float(j.get("rate_n_mm") or 150.0 * ln.nps)
+                    rl = float(j.get("lateral_rate_n_mm") or 3.0 * ra)
+                    A_el, I_el, kind = ra * Lj / prop["E_cold"], rl * Lj ** 3 / (12.0 * prop["E_cold"]), "bellows"
+            elems.append(S.Elem(na, nb, prop["E_cold"], A_el, I_el, 0.3, kfl, wdown, eps))
             elem_meta.append({"line": lid, "s0": a, "s1": b, "kind": kind, "d": d, "t": t, "A": A, "I": I, "Z": I / (d / 2)})
     # node classification for SIF: elbow corners / tangents and tees
     node_kind: dict = {}
@@ -255,6 +296,29 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
             idx = key_to_idx.get((lid, round((z0 + z1) / 2, 1)))
             if idx is not None:
                 loads.setdefault(idx, np.zeros(6))[2] -= sup.valve_weight(prj, by[lid], vt) * G_ACC
+    jextra: dict = {}
+    joints: list = []
+    for lid, r_ in runs.items():
+        ln = by[lid]
+        for j in ln.expansion_joints:
+            half = float(j.get("length_mm", 400.0)) / 2
+            ka, kb = (lid, round(float(j["s"]) - half, 1)), (lid, round(float(j["s"]) + half, 1))
+            if ka not in key_to_idx or kb not in key_to_idx:
+                result.occ_notes.append(f"expansion joint on {lid} at s={j['s']} does not fit inside the line - ignored")
+                continue
+            leg = r_.leg_of(float(j["s"]))
+            dvec = np.array(r_.pts[leg + 1], float) - np.array(r_.pts[leg], float)
+            dvec /= np.linalg.norm(dvec)
+            dmj = prj.dims(ln)
+            area = float(j.get("area_mm2") or math.pi / 4 * dmj.od ** 2)
+            Pg = (ln.design_pressure_bar if ln.design_pressure_bar is not None else std.default_design_pressure_bar) * 0.1
+            thrust = Pg * area
+            na, nb = key_to_idx[ka], key_to_idx[kb]
+            for node_, sg in ((na, -1.0), (nb, 1.0)):
+                v = jextra.setdefault(node_, np.zeros(6))
+                v[:3] += sg * thrust * dvec
+            joints.append({"line": lid, "s": float(j["s"]), "na": na, "nb": nb, "dir": dvec, "thrust_n": thrust, "capacity_mm": float(j.get("capacity_mm") or std.ej_default_capacity_mm),
+                           "rate_n_mm": float(j.get("rate_n_mm") or 150.0 * ln.nps)})
     fr = S.Frame(nodes, elems, restr, loads)
 
     def spring_state(mode: str):
@@ -294,10 +358,15 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                     spr.apply(sp_, choice)
                     rmeta[ri]["kind"] = sp_.kind
         spring_state("sus")
-    sus = S.solve(fr, weight=True, thermal=False)
+    sus = S.solve(fr, weight=True, thermal=False, extra=jextra or None)
     if spring_at:
         spring_state("ope")
-    ope = S.solve(fr, weight=True, thermal=True)
+    ope = S.solve(fr, weight=True, thermal=True, extra=jextra or None)
+    for jt in joints:
+        rel = ope.u[jt["nb"]][:3] - ope.u[jt["na"]][:3]
+        ax = float(rel @ jt["dir"])
+        result.joints.append({"line": jt["line"], "s": jt["s"], "axial_mm": ax, "lateral_mm": float(np.linalg.norm(rel - ax * jt["dir"])), "capacity_mm": jt["capacity_mm"],
+                              "thrust_n": jt["thrust_n"], "rate_n_mm": jt["rate_n_mm"]})
     exp_forces = [fo - fs for fo, fs in zip(ope.end_forces, sus.end_forces)]
     # ---- stresses at every element end
     per_node: dict = {}
@@ -319,7 +388,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 return mi, math.sqrt(max(float(Mg @ Mg) - mi * mi, 0.0))
             mi_s, mo_s = split(sl_f)
             mi_e, mo_e = split(ex_f)
-            SL = code.sustained(sl_f[0], meta["A"], mi_s, mo_s, ii, io, meta["Z"], P_mpa, meta["d"], meta["t"])
+            SL = rule.sustained(sl_f[0], meta["A"], mi_s, mo_s, ii, io, meta["Z"], P_mpa, meta["d"], meta["t"])
             SE = code.expansion(mi_e, mo_e, ex_f[3], ii, io, meta["Z"], (abs(ex_f[0]) / meta["A"]) if std.expansion_include_axial else 0.0)
             rec = per_node.setdefault(nidx, {"line": meta["line"], "SL": 0.0, "SE": 0.0, "kind": kind, "sl_line": meta["line"]})
             if SL > rec["SL"]:
@@ -404,7 +473,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                         Mg = sus.axes[ei].T @ Mb
                         mi = abs(float(Mg @ nrm))
                         mo = math.sqrt(max(float(Mg @ Mg) - mi * mi, 0.0))
-                    v = code.sustained(f[0], meta["A"], mi, mo, ii, io, meta["Z"], P_mpa, meta["d"], meta["t"])
+                    v = rule.sustained(f[0], meta["A"], mi, mo, ii, io, meta["Z"], P_mpa, meta["d"], meta["t"])
                     if v > occ_node.get(nidx, (0.0, ""))[0]:
                         occ_node[nidx] = (v, cname)
             for ri in range(len(restr) + len(snub_r)):
@@ -433,7 +502,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                         else:
                             mi = abs(float(Mg @ nrm))
                             mo = math.sqrt(max(float(Mg @ Mg) - mi * mi, 0.0))
-                        srs = code.sustained(q[0], meta["A"], mi, mo, ii, io, meta["Z"], 0.0, meta["d"], meta["t"])
+                        srs = rule.sustained(q[0], meta["A"], mi, mo, ii, io, meta["Z"], 0.0, meta["d"], meta["t"])
                         v = per_node.get(nidx, {"SL": 0.0})["SL"] + srs
                         if v > occ_node.get(nidx, (0.0, ""))[0]:
                             occ_node[nidx] = (v, "RESPONSE SPECTRUM")
@@ -509,7 +578,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                         Mg = sus.axes[ei].T @ Mb
                         mi = abs(float(Mg @ nrm))
                         mo = math.sqrt(max(float(Mg @ Mg) - mi * mi, 0.0))
-                    v = code.sustained(f[0], meta["A"], mi, mo, ii, io, meta["Z"], P_t, meta["d"], meta["t"])
+                    v = rule.sustained(f[0], meta["A"], mi, mo, ii, io, meta["Z"], P_t, meta["d"], meta["t"])
                     hydro_node[nidx] = max(hydro_node.get(nidx, 0.0), v)
             for ri in range(len(restr)):
                 hydro_react[ri] = hy.reactions[ri]
@@ -523,7 +592,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 continue
             rec = per_node[idx]
             SL, SE = rec["SL"], rec["SE"]
-            SA = max(code.allowable_expansion(ls.sc, ls.sh, SL, f), 1.0)
+            SA = max(rule.allowable_expansion(ls.sc, ls.sh, SL, f), 1.0)
             nr = NodeResult(tuple(round(v, 1) for v in nodes[idx]), SL, SE, ls.sh, SA, SL / ls.sh if ls.sh else 0.0, SE / SA,
                             tuple(round(v, 2) for v in ope.u[idx][:3]), rec["kind"])
             seen[(round(s, 1))] = nr
@@ -537,7 +606,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 if rh > ls.r_hydro:
                     ls.r_hydro, ls.worst_hydro = rh, (s, nr.p)
             if idx in occ_node:
-                ro = occ_node[idx][0] / (std.occasional_factor * ls.sh) if ls.sh else 0.0
+                ro = occ_node[idx][0] / (rule.occ_k(std) * ls.sh) if ls.sh else 0.0
                 if ro > ls.r_occ:
                     ls.r_occ, ls.worst_occ = ro, (s, nr.p, occ_node[idx][1])
         ls.nodes = [seen[k] for k in sorted(seen)]
@@ -559,7 +628,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
             result.nozzles.append({"line": meta["line"], "end": meta["end"], "ref": meta["ref"],
                                    "F_sus_n": float(np.linalg.norm(rs[:3])), "Fz_sus_n": float(rs[2]), "Fx_ope_n": float(ro[0]), "F_ope_n": float(np.linalg.norm(ro[:3])),
                                    "M_sus_nm": float(np.linalg.norm(rs[3:])) / 1000.0, "M_ope_nm": float(np.linalg.norm(ro[3:])) / 1000.0,
-                                   "F_occ_n": float(np.linalg.norm(occ_react[ri][:3])) if ri in occ_react else 0.0, "F_ope_xyz": [round(float(v), 1) for v in ro[:3]], "M_ope_xyz_nm": [round(float(v) / 1000.0, 1) for v in ro[3:]]})
+                                   "F_occ_n": float(np.linalg.norm(occ_react[ri][:3])) if ri in occ_react else 0.0, **_axial_split(prj, meta["ref"], ro), "F_ope_xyz": [round(float(v), 1) for v in ro[:3]], "M_ope_xyz_nm": [round(float(v) / 1000.0, 1) for v in ro[3:]]})
         else:
             sp_o = next((x for x in prj.supports if x.id == meta["tag"]), None)
             extra = {}

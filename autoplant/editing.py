@@ -230,6 +230,20 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
                 prj.stress_autofix = bool(op["autofix"])
             if "autoloops" in op:
                 prj.stress_autoloops = bool(op["autoloops"])
+            if "code" in op:
+                if op["code"] not in ("B31.3", "B31.1", "EN13480", "B31.4", "B31.8"):
+                    raise EditError("code must be one of B31.3, B31.1, EN13480, B31.4, B31.8")
+                prj.stress_code = op["code"]
+            if "smys" in op:
+                v = float(op["smys"])
+                if not 100 <= v <= 1000:
+                    raise EditError("smys must be between 100 and 1000 MPa")
+                prj.smys_mpa = v
+            if "design_factor" in op:
+                v = float(op["design_factor"])
+                if not 0.3 <= v <= 0.8:
+                    raise EditError("design_factor must be between 0.3 and 0.8")
+                prj.design_factor = v
             if "install_temp" in op:
                 prj.install_temp_c = float(op["install_temp"])
         elif kind == "set_dynamic":
@@ -286,6 +300,50 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
             if "offset" in op:
                 nz.offset = tuple(op["offset"])
             dirty |= _lines_of(prj, e.id)
+        elif kind == "set_nozzle_allowables":
+            if "equipment" in op:
+                e = prj.eq(op["equipment"])
+                nz = next((n for n in e.nozzles if n.id == op.get("nozzle")), None)
+                if nz is None:
+                    raise EditError(f"unknown nozzle {op['equipment']}.{op.get('nozzle')}")
+                for key, attr in (("force", "allow_force_n"), ("moment", "allow_moment_nm")):
+                    if key in op:
+                        v = None if op[key] in (None, "") else float(op[key])
+                        if v is not None and v <= 0:
+                            raise EditError(f"{key} must be > 0")
+                        setattr(nz, attr, v)
+            elif "kind" in op:
+                f, m = op.get("force_per_nps"), op.get("moment_per_nps")
+                if f is None and m is None:
+                    prj.nozzle_allow_per_nps.pop(op["kind"], None)
+                else:
+                    if float(f) <= 0 or float(m) <= 0:
+                        raise EditError("force_per_nps and moment_per_nps must be > 0")
+                    prj.nozzle_allow_per_nps = {**prj.nozzle_allow_per_nps, op["kind"]: [float(f), float(m)]}
+            else:
+                raise EditError("give an equipment + nozzle, or a kind with force_per_nps / moment_per_nps")
+        elif kind == "add_expansion_joint":
+            ln = next((l for l in prj.lines if l.id == op["line"]), None)
+            if ln is None:
+                raise EditError(f"unknown line {op['line']}")
+            try:
+                j = {"s": float(op["s"]), "length_mm": float(op.get("length_mm", 400.0))}
+                for k in ("rate_n_mm", "lateral_rate_n_mm", "capacity_mm", "area_mm2"):
+                    if op.get(k) is not None:
+                        j[k] = float(op[k])
+            except (TypeError, ValueError, KeyError):
+                raise EditError("expansion joint needs a numeric position s (and numeric options)")
+            if j["length_mm"] < 100 or any(v <= 0 for k, v in j.items() if k != "s"):
+                raise EditError("expansion joint length / rates / capacity must be positive (length >= 100 mm)")
+            ln.expansion_joints = [x for x in ln.expansion_joints if abs(x["s"] - j["s"]) > j["length_mm"]] + [j]
+            dirty.add(ln.id)            # supports are regenerated around the joint
+        elif kind == "remove_expansion_joint":
+            ln = next((l for l in prj.lines if l.id == op["line"]), None)
+            if ln is None:
+                raise EditError(f"unknown line {op['line']}")
+            if not ln.expansion_joints:
+                raise EditError("the line has no expansion joint")
+            ln.expansion_joints = [] if op.get("s") is None else [x for x in ln.expansion_joints if abs(x["s"] - float(op["s"])) > 1.0]
         elif kind == "add_line":
             if any(l.id == op["id"] for l in prj.lines):
                 raise EditError(f"line {op['id']} exists")

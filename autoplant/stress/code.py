@@ -40,3 +40,51 @@ def expansion(Mi: float, Mo: float, Mt: float, ii: float, io: float, Z: float, a
 def allowable_expansion(Sc: float, Sh: float, SL: float, f: float = 1.0) -> float:
     """SA = f [1.25 (Sc + Sh) - SL]  (B31.3 302.3.5(d), when SL < Sh the unused sustained margin is added)."""
     return f * (1.25 * (Sc + Sh) - SL)
+
+
+# ------------------------------------------------------------------ code selection
+class Rule:
+    """Stress-code rules used by the analysis. name: B31.3 (default) | B31.1 | EN13480 | B31.4 | B31.8.
+
+    * B31.3  - SL = |F|/A + sqrt((ii Mi)^2+(io Mo)^2)/Z + P d/4t <= Sh ;  SA = f[1.25(Sc+Sh) - SL] ;  occasional k = std.occasional_factor (1.33)
+    * B31.1  - SL = P d/4t + 0.75 i M/Z (0.75 i not below 1) <= Sh ;  SA = f[1.25 Sc + 0.25 Sh + (Sh - SL)] (= B31.3 for f = 1) ;  occasional k = 1.15
+    * EN13480 - same formulas as B31.1 (EN 13480-3 12.3, with the design stresses f_h, f_c supplied as the material's Sh, Sc) ;  k = 1.15
+    * B31.4 / B31.8 (pipelines) - SL <= 0.75 x 0.72 SMYS (B31.4) / 0.75 F SMYS (B31.8) ;  SE <= 0.72 SMYS ;  occasional up to 0.8 SMYS (k = 0.8 / limit)
+    Allowable stresses for B31.1 / EN come from the material table (import yours); pipeline codes use the project's SMYS (placeholder 245 MPa)."""
+    NAMES = ("B31.3", "B31.1", "EN13480", "B31.4", "B31.8")
+
+    def __init__(self, name="B31.3", smys=245.0, design_factor=0.72):
+        if name not in self.NAMES:
+            raise ValueError(f"unknown stress code {name!r}")
+        self.name, self.smys, self.F = name, smys, design_factor
+
+    @property
+    def pipeline(self):
+        return self.name in ("B31.4", "B31.8")
+
+    def sustained(self, F_ax, A, Mi, Mo, ii, io, Z, P, d_out, t):
+        if self.name in ("B31.1", "EN13480"):
+            a_i, a_o = max(0.75 * ii, 1.0), max(0.75 * io, 1.0)
+            return P * d_out / (4.0 * t) + math.sqrt((a_i * Mi) ** 2 + (a_o * Mo) ** 2) / Z
+        return sustained(F_ax, A, Mi, Mo, ii, io, Z, P, d_out, t)
+
+    def sus_limit(self, Sh):
+        if self.name == "B31.4":
+            return 0.75 * 0.72 * self.smys
+        if self.name == "B31.8":
+            return 0.75 * self.F * self.smys
+        return Sh
+
+    def allowable_expansion(self, Sc, Sh, SL, f=1.0):
+        if self.pipeline:
+            return 0.72 * self.smys
+        return allowable_expansion(Sc, Sh, SL, f)
+
+    def occ_k(self, std):
+        if self.pipeline:
+            return 0.8 * self.smys / self.sus_limit(0.0)
+        return 1.15 if self.name in ("B31.1", "EN13480") else std.occasional_factor
+
+
+def rule_for(prj) -> Rule:
+    return Rule(getattr(prj, "stress_code", "B31.3"), getattr(prj, "smys_mpa", 245.0), getattr(prj, "design_factor", 0.72))

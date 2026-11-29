@@ -66,7 +66,7 @@ def auto_snubbers(prj: Project, routes: dict, std: Profile, result: analysis.Str
                    and sum(1 for s in prj.supports if s.line == l.id and s.kind == "snubber") < std.snubber_max_per_line]
             if not bad:
                 break
-            base = loop._worst(cur, net, std)
+            base = loop._worst(cur, net, std, prj)
             best = None
             for ln in bad:
                 ls = cur.lines[ln.id]
@@ -92,7 +92,7 @@ def auto_snubbers(prj: Project, routes: dict, std: Profile, result: analysis.Str
                         v = r2.supports.get(cand.id)
                         if v is None or v["travel_axis_mm"] > 0.8 * std.snubber_stroke_mm:
                             continue
-                        w = loop._worst(r2, net, std)
+                        w = loop._worst(r2, net, std, prj)
                         if best is None or w < best[0]:
                             best = (w, cand, ln)
             if best is None or best[0] > base * 0.99:

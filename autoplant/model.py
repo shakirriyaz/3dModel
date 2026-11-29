@@ -16,6 +16,8 @@ class Nozzle(BaseModel):
     direction: Optional[Literal["+x", "-x", "+y", "-y", "+z", "-z"]] = None
     offset: Optional[Vec] = None      # from equipment base centre (x,y at centre, z at elevation)
     nps: Optional[float] = None
+    allow_force_n: Optional[float] = None      # allowable resultant force the piping may put on this nozzle (vendor / API 610 / WRC); None -> design-rule table or global limit
+    allow_moment_nm: Optional[float] = None
 
 
 class Equipment(BaseModel):
@@ -51,6 +53,7 @@ class Line(BaseModel):
     design_temp_c: Optional[float] = None        # for stress analysis; None -> project default / no thermal case
     design_pressure_bar: Optional[float] = None  # barg
     flow_m3h: Optional[float] = None             # actual volumetric flow (m3/h) for line sizing; None -> not sized
+    expansion_joints: list[dict] = []            # axial bellows: {s, length_mm, rate_n_mm, lateral_rate_n_mm, capacity_mm, area_mm2}
     insulation_mm: Optional[float] = None        # insulation thickness (adds to the clash radius and the weight); None -> none for routing, the design-rule default for weights
     slope_pct: Optional[float] = None            # required fall along the flow (%), realised by the support heights
     corrosion_mm: Optional[float] = None         # corrosion / erosion allowance override (else the spec's, else the design-rule default)
@@ -127,6 +130,10 @@ class Project(BaseModel):
     spec_source: dict = {}                   # {name, sha1, imported_at, warnings: [...]}
     supports: list[Support] = []
     install_temp_c: float = 20.0
+    nozzle_allow_per_nps: dict = {}         # equipment kind -> [N, N*m] per NPS inch (overrides the design-rule table)
+    stress_code: str = "B31.3"              # B31.3 | B31.1 | EN13480 | B31.4 | B31.8 (see autoplant.stress.code.Rule)
+    smys_mpa: float = 245.0                 # specified minimum yield strength for the pipeline codes (placeholder: grade B)
+    design_factor: float = 0.72             # B31.8 design factor F
     stress_autoloops: bool = True            # when supports cannot fix an expansion overstress, re-route the line with an expansion loop
     springs_auto: bool = True               # lift-off / nozzle-load problems are solved with spring or constant supports
     snubbers_auto: bool = True              # occasional-load overstress is solved with snubbers

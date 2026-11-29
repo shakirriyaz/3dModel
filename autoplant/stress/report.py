@@ -5,7 +5,7 @@ from ..model import Project
 
 ASSUMPTIONS = [
     "PRELIMINARY analysis for support/flexibility screening - not a certified stress analysis; verify critical lines in your stress tool.",
-    "Code basis: ASME B31.3-style sustained (SL <= Sh) and expansion (SE <= SA = f[1.25(Sc+Sh)-SL]) checks; SIFs/flexibility per Appendix D (bends, welded tees).",
+    "Code basis: the selected stress code (B31.3 default; B31.1, EN 13480, B31.4, B31.8 - see the README for what each does): sustained and expansion checks with SIFs / flexibility per B31.3 Appendix D (bends, welded tees).",
     "Load cases: SUS = weight (pipe + operating content + insulation + valve weights) with pressure stress Pd/4t added; OPE = SUS + thermal growth; EXP = OPE - SUS.",
     "Expansion stress includes the thermal axial stress range (conservative; the strict B31.3 formula omits it) - profile option.",
     "Equipment nozzles and boundary connections are rigid anchors (equipment growth and nozzle flexibility ignored). No support friction, gaps or settlements.",
@@ -23,7 +23,7 @@ def data(prj: Project, res, log) -> dict:
                       "material_source": ls.material_source,
                       "nodes": [{"p": list(n.p), "r_sus": round(float(n.r_sus), 3), "r_exp": round(float(n.r_exp), 3), "disp": list(n.disp), "kind": n.kind} for n in ls.nodes]}
     supports = {t: {k: (round(float(v), 1) if isinstance(v, float) else v) for k, v in s.items()} for t, s in res.supports.items()}
-    return {"modal": res.modal, "transients": res.transients, "lines": lines, "supports": supports, "nozzles": res.nozzles, "loop": log, "failed_networks": res.failed_networks,
+    return {"joints": res.joints, "modal": res.modal, "transients": res.transients, "lines": lines, "supports": supports, "nozzles": res.nozzles, "loop": log, "failed_networks": res.failed_networks,
             "assumptions": ASSUMPTIONS, "external": {"source": (prj.stress_external or {}).get("source")}}
 
 
@@ -71,6 +71,9 @@ def markdown(prj: Project, res, log) -> str:
     if res.transients:
         out += ["", "## Time-history / water hammer events", "", "| Event | Type | Line | Wave speed m/s | Full surge bar | Surge bar (this closure) | Duration s | Peak dynamic stress MPa |", "|---|---|---|---|---|---|---|---|"]
         out += [f"| {x['id']} | {x['type']} | {x['line']} | {x.get('wave_speed_ms', '')} | {x.get('dp_full_bar', '')} | {x.get('dp_peak_bar', '')} | {x['duration_s']} | {x['peak_dynamic_stress_mpa']} |" for x in res.transients]
+    if res.joints:
+        out += ["", "## Expansion joints", "", "| Line | s m | Axial mm | Lateral mm | Capacity mm | Thrust kN | Rate N/mm |", "|---|---|---|---|---|---|---|"]
+        out += [f"| {j['line']} | {j['s'] / 1000:.1f} | {j['axial_mm']:+.1f} | {j['lateral_mm']:.1f} | {j['capacity_mm']:g} | {j['thrust_n'] / 1000:.1f} | {j['rate_n_mm']:g} |" for j in res.joints]
     if res.occ_notes:
         out += ["", "## Notes", ""] + [f"- {n}" for n in res.occ_notes]
     if res.nozzles:

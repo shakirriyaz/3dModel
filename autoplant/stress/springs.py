@@ -91,30 +91,30 @@ def auto_springs(prj, routes, std, result, log: list):
         if lifted:
             cur = loop._evaluate(prj, routes, std, net)
             if cur is not None:
-                base = loop._worst(cur, net, std)
+                base = loop._worst(cur, net, std, prj)
                 saved = [s.model_copy() for s in prj.supports]
                 for s in lifted:
                     s.kind = "spring"
                 new = loop._evaluate(prj, routes, std, net)
                 kept = [s for s in prj.supports if s.id in {x.id for x in lifted} and s.kind in ("spring", "constant")]
-                if new is not None and kept and loop._worst(new, net, std) <= base * 1.001:
+                if new is not None and kept and loop._worst(new, net, std, prj) <= base * 1.001:
                     changed = True
                     log.append({"network": net[0].id, "line": kept[0].line, "iteration": 0, "kind": "spring",
                                 "action": f"{len(kept)} rest(s) that lift off when hot replaced by spring / constant supports ({', '.join(x.id.rsplit('-', 1)[-1] + ':' + x.code for x in kept[:4])})",
-                                "worst_before": round(float(base), 3), "worst_after": round(float(loop._worst(new, net, std)), 3)})
+                                "worst_before": round(float(base), 3), "worst_after": round(float(loop._worst(new, net, std, prj)), 3)})
                 else:
                     prj.supports = saved
         # 2) nozzle loads over the limit: soften the rest nearest to the nozzle
-        if std.nozzle_force_limit_n or std.nozzle_moment_limit_nm:
+        from . import nozzle as nzl
+        if nzl.any_limits(prj, std):
             for _ in range(4):
                 cur = loop._evaluate(prj, routes, std, net)
                 if cur is None:
                     break
-                bad = [n for n in cur.nozzles if (std.nozzle_force_limit_n and n["F_ope_n"] > std.nozzle_force_limit_n)
-                       or (std.nozzle_moment_limit_nm and n["M_ope_nm"] > std.nozzle_moment_limit_nm)]
+                bad = [n for n in cur.nozzles if nzl.ratio(prj, std, n) > 1.0]
                 if not bad:
                     break
-                base = loop._worst(cur, net, std)
+                base = loop._worst(cur, net, std, prj)
                 best = None
                 for nz in bad:
                     lid = nz["line"]
@@ -128,7 +128,7 @@ def auto_springs(prj, routes, std, result, log: list):
                         s.kind = "spring"
                         r2 = loop._evaluate(prj, routes, std, net)
                         ok = s.kind in ("spring", "constant")
-                        w = loop._worst(r2, net, std) if r2 is not None else 9e9
+                        w = loop._worst(r2, net, std, prj) if r2 is not None else 9e9
                         prj.supports = saved
                         if ok and w < base * 0.99 and (best is None or w < best[0]):
                             best = (w, s.id, lid)

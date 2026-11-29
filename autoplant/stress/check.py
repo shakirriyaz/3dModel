@@ -7,6 +7,11 @@ from .. import supports as sup
 from . import analysis
 
 
+def _code_rule(prj):
+    from . import code as _code
+    return _code.rule_for(prj)
+
+
 def recommended_leg(prj: Project, ln, rt: Route, std: Profile, ls) -> tuple[float, float]:
     """Growth of the longest straight run and the guided-cantilever offset leg that would absorb it:  L = sqrt(3 E D d / SA)."""
     run = sup.Run(prj, ln, rt, std)
@@ -24,7 +29,8 @@ def recommended_leg(prj: Project, ln, rt: Route, std: Profile, ls) -> tuple[floa
     T = ls.temp_c if ls.temp_c is not None else prj.install_temp_c
     prop = materials.properties(tbl, T)
     growth = prop["alpha"] * (T - prj.install_temp_c) * best
-    sa = max(1.25 * (ls.sc + ls.sh) - ls.r_sus * ls.sh, 1.0)
+    from . import code as _code
+    sa = max(_code.rule_for(prj).allowable_expansion(ls.sc, ls.sh, ls.r_sus * ls.sh), 1.0)
     leg = math.sqrt(3.0 * prop["E_cold"] * prj.dims(ln).od * abs(growth) / sa)
     return growth, leg
 
@@ -56,14 +62,29 @@ def check(prj: Project, routes: dict, std: Profile, res: analysis.StressResult, 
             s, p = ls.worst_exp
             growth, leg = recommended_leg(prj, ln, routes[lid], std, ls)
             add("stress_expansion", "error", lid, f"expansion stress is {ls.r_exp:.0%} of the allowable at s={s / 1000:.1f} m (T={ls.temp_c:g} C): releasing supports does not fix it - "
-                f"add flexibility (expansion offset/loop; thermal growth of the longest run ~{growth:.0f} mm needs an offset leg of about {leg / 1000:.1f} m)", p)
+                f"add flexibility (expansion offset/loop; thermal growth of the longest run ~{growth:.0f} mm needs an offset leg of about {leg / 1000:.1f} m, or an axial expansion joint with main anchors and a movement capacity of at least {abs(growth):.0f} mm)", p)
         if ls.sag_mm > std.sag_limit_mm + 1e-6:
             add("stress_sag", "error", lid, f"sag between supports is {ls.sag_mm:.1f} mm (limit {std.sag_limit_mm:.1f} mm)")
+    from . import nozzle as nzl
     for n in res.nozzles:
-        if std.nozzle_force_limit_n and n["F_ope_n"] > std.nozzle_force_limit_n:
-            add("stress_nozzle", "error", n["line"], f"force on nozzle {n['ref']} is {n['F_ope_n'] / 1000:.1f} kN (limit {std.nozzle_force_limit_n / 1000:.1f} kN)")
-        if std.nozzle_moment_limit_nm and n["M_ope_nm"] > std.nozzle_moment_limit_nm:
-            add("stress_nozzle", "error", n["line"], f"moment on nozzle {n['ref']} is {n['M_ope_nm']:.0f} Nm (limit {std.nozzle_moment_limit_nm:.0f} Nm)")
+        F_lim, M_lim = nzl.limits(prj, std, n)
+        if F_lim and n["F_ope_n"] > F_lim:
+            add("stress_nozzle", "error", n["line"], f"force on nozzle {n['ref']} is {n['F_ope_n'] / 1000:.1f} kN (allowable {F_lim / 1000:.1f} kN)")
+        if M_lim and n["M_ope_nm"] > M_lim:
+            add("stress_nozzle", "error", n["line"], f"moment on nozzle {n['ref']} is {n['M_ope_nm']:.0f} Nm (allowable {M_lim:.0f} Nm)")
+        fl = nzl.flange_leakage(prj, std, n)
+        if fl is not None and fl["p_eq_bar"] > fl["rating_bar"] + 1e-9:
+            add("flange_leakage", "error", n["line"], f"flange at nozzle {n['ref']}: equivalent pressure {fl['p_eq_bar']:.1f} bar (design pressure + pipe loads F={n['F_axial_n'] / 1000:.1f} kN, "
+                f"M={n['M_bend_nm']:.0f} Nm on G={fl['G']:.0f} mm) exceeds the Class {fl['cls']} rating {fl['rating_bar']:.1f} bar - reduce the nozzle loads or use a higher class")
+    for j in res.joints:
+        mov = abs(j["axial_mm"])
+        if mov > j["capacity_mm"] + 1e-9:
+            add("expansion_joint", "error", j["line"], f"expansion joint at s={j['s'] / 1000:.1f} m moves {j['axial_mm']:+.1f} mm axially, more than its capacity {j['capacity_mm']:g} mm")
+        if j["lateral_mm"] > std.ej_lateral_capacity_fraction * j["capacity_mm"] + 1e-9:
+            add("expansion_joint", "error", j["line"], f"expansion joint at s={j['s'] / 1000:.1f} m moves {j['lateral_mm']:.1f} mm laterally, more than {std.ej_lateral_capacity_fraction:g} x its axial capacity")
+        if j["thrust_n"] > 1000.0 and not any(s.line == j["line"] and s.kind == "anchor" for s in prj.supports):
+            add("expansion_joint", "warning", j["line"], f"expansion joint at s={j['s'] / 1000:.1f} m has a pressure thrust of {j['thrust_n'] / 1000:.1f} kN and the line has no main anchor: "
+                f"the nozzles carry it - add anchors on both sides of the joint")
     lifted = {}
     for tag, v in res.supports.items():
         if v.get("lift_off") and v["kind"] in ("rest", "guide"):
@@ -97,12 +118,13 @@ def check(prj: Project, routes: dict, std: Profile, res: analysis.StressResult, 
         for lid, ls in res.lines.items():
             if ls.r_occ > 1.0 and lid in by:
                 s, p, case = ls.worst_occ
-                add("stress_occasional", "error", lid, f"sustained + occasional stress is {ls.r_occ:.0%} of {std.occasional_factor:g} x Sh at s={s / 1000:.1f} m ({case}) - "
+                add("stress_occasional", "error", lid, f"sustained + occasional stress is {ls.r_occ:.0%} of {_code_rule(prj).occ_k(std):g} x the sustained limit at s={s / 1000:.1f} m ({case}) - "
                     f"add snubbers / restraints or stiffen the line", p)
-        if std.nozzle_force_limit_n:
-            for n in res.nozzles:
-                if n.get("F_occ_n", 0.0) > std.nozzle_force_limit_n * std.occasional_factor:
-                    add("stress_nozzle", "error", n["line"], f"occasional force on nozzle {n['ref']} is {n['F_occ_n'] / 1000:.1f} kN (limit {std.nozzle_force_limit_n * std.occasional_factor / 1000:.1f} kN)")
+        for n in res.nozzles:
+            F_lim, _ = nzl.limits(prj, std, n)
+            k_ = _code_rule(prj).occ_k(std)
+            if F_lim and n.get("F_occ_n", 0.0) > F_lim * k_:
+                add("stress_nozzle", "error", n["line"], f"occasional force on nozzle {n['ref']} is {n['F_occ_n'] / 1000:.1f} kN (limit {F_lim * k_ / 1000:.1f} kN)")
         for tr_ in res.transients:
             if tr_["type"] != "valve_closure":
                 continue

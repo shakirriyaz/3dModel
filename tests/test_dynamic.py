@@ -80,6 +80,7 @@ def riser_project(**kw):
         Equipment(id="B", kind="generic", size=(2000, 2000, 3000), elevation=0, position=(12000, 0), nozzles=[Nozzle(id="N2", direction="-x", offset=(-1000, 0, 1500))])],
         lines=[Line(id="S1", **{"from": "A.N1"}, to="B.N2", nps=8.0, spec="A1", design_temp_c=300.0, design_pressure_bar=10.0)])
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
+    prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
     prj.rack.enabled = False
     prj.stress_autoloops = False
     for k, v in kw.items():
@@ -150,6 +151,7 @@ def test_iso_and_ga_show_spring_symbols(tmp_path):
 def seismic():
     prj = load_project(f"{EX}/three_units_rack.json")
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
+    prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
     for l in prj.lines:
         l.spec = "A1"
     prj.seismic_g = 1.2
@@ -174,6 +176,7 @@ def test_seismic_cases_are_evaluated_and_snubbers_are_added_where_needed(seismic
 def test_without_snubbers_the_same_model_fails_the_occasional_check():
     prj = load_project(f"{EX}/three_units_rack.json")
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
+    prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
     for l in prj.lines:
         l.spec = "A1"
     prj.seismic_g = 1.2

@@ -8,19 +8,18 @@ from .. import supports as sup
 from . import analysis
 
 
-def _worst(res: analysis.StressResult, lines: list, std: Profile) -> float:
+def _worst(res: analysis.StressResult, lines: list, std: Profile, prj: Project) -> float:
     w = 0.0
     for l in lines:
         ls = res.lines.get(l.id)
         if ls is None:
             continue
-        w = max(w, ls.r_sus, ls.r_exp, ls.r_occ, ls.sag_mm / std.sag_limit_mm if std.sag_limit_mm else 0.0)
+        w = max(w, ls.r_sus, ls.r_exp, ls.r_occ, ls.r_hydro, ls.sag_mm / std.sag_limit_mm if std.sag_limit_mm else 0.0)
+    from . import nozzle as nzl
+    ids = {l.id for l in lines}
     for n in res.nozzles:
-        if n["line"] in {l.id for l in lines}:
-            if std.nozzle_force_limit_n:
-                w = max(w, n["F_ope_n"] / std.nozzle_force_limit_n)
-            if std.nozzle_moment_limit_nm:
-                w = max(w, n["M_ope_nm"] / std.nozzle_moment_limit_nm)
+        if n["line"] in ids:
+            w = max(w, nzl.ratio(prj, std, n))
     return w
 
 
@@ -45,7 +44,7 @@ def _evaluate(prj, routes, std, net):
     except ValueError:
         return None
     for ls in res.lines.values():
-        ls.ok = ls.r_sus <= 1.0 and ls.r_exp <= 1.0 and ls.r_occ <= 1.0 and ls.sag_mm <= std.sag_limit_mm + 1e-6
+        ls.ok = ls.r_sus <= 1.0 and ls.r_exp <= 1.0 and ls.r_occ <= 1.0 and ls.r_hydro <= 1.0 and ls.sag_mm <= std.sag_limit_mm + 1e-6
     return res
 
 
@@ -81,10 +80,10 @@ def improve_network(prj: Project, routes: dict, std: Profile, net: list, log: li
         cur = _evaluate(prj, routes, std, net)
         if cur is None:
             break
-        bad = [l for l in net if _worst(cur, [l], std) > 1.0 and not l.supports_manual]
+        bad = [l for l in net if _worst(cur, [l], std, prj) > 1.0 and not l.supports_manual]
         if not bad:
             break
-        base = _worst(cur, net, std)
+        base = _worst(cur, net, std, prj)
         best = None
         for ln in bad:
             ls = cur.lines[ln.id]
@@ -94,7 +93,8 @@ def improve_network(prj: Project, routes: dict, std: Profile, net: list, log: li
             if ls.r_sus > 1.0 or ls.sag_mm > std.sag_limit_mm:
                 for p in _gap_midpoints(prj, routes, std, ln, items):
                     cands.append((f"added a rest at {p / 1000:.1f} m (sustained stress / sag)", items + [(p, "rest", "STRESS: added to cut a span")]))
-            if ls.r_exp > 1.0 or (std.nozzle_force_limit_n or std.nozzle_moment_limit_nm):
+            from . import nozzle as _nz
+            if ls.r_exp > 1.0 or _nz.any_limits(prj, std):
                 guides = [(s, k, n) for s, k, n in items if k in ("guide", "riser_guide")]
                 anchors = [(s, k, n) for s, k, n in items if k == "anchor"]
                 ws = ls.worst_exp[0] if ls.worst_exp else 0.0
@@ -116,7 +116,7 @@ def improve_network(prj: Project, routes: dict, std: Profile, net: list, log: li
                     prj.supports = list(saved)
                 if r2 is None:
                     continue
-                w = _worst(r2, net, std)
+                w = _worst(r2, net, std, prj)
                 if best is None or w < best[0]:
                     best = (w, ln, desc, new_items)
         if best is None or best[0] > base * 0.99:                    # nothing helps: stop and let QC report it
