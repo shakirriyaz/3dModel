@@ -114,14 +114,24 @@ After supports and the stress loop, any line still over its expansion allowable 
 **Occasional loads and snubbers** (`autoplant/stress/dynamic.py`) - off by default, set `seismic_g` and / or `psv_thrust` (Stress tab: *Seismic g...*, *PSV thrust*, or op `set_dynamic`)
 * Cases: static-equivalent seismic (horizontal +-X and +-Y at the given g, plus a vertical share of `seismic_vertical_ratio`) on pipe, content, insulation and valve weights; screening relief-valve thrust on lines that end open and have a relief valve (F = DLF x 1.26 x P_abs x A, DLF 2 - a placeholder, replace it with your relief-system calculation).
 * Check: sustained + occasional stress <= 1.33 x Sh at every node (B31.3 302.3.6 style), nozzle limits x 1.33.
-* Snubbers are free for slow thermal growth and rigid in the occasional cases; static results are unchanged by them (tested). For each failing line the tool tries a snubber (X or Y) at the supports nearest the worst node, keeps the one that reduces the worst ratio most, up to 4 per line, and rejects any whose thermal movement along its axis exceeds 80 % of its stroke. On the rack a snubber sits only at a beam. Size comes from the load (generic series 3-250 kN, placeholder); QC reports idle snubbers, binding, over-capacity and snubbers that need steel not in the model.
-* Not covered: dynamic (response-spectrum / time-history) analysis, wind, water hammer, user-defined load cases, vertical snubbers, spring hangers hung from overhead steel (springs are base-mounted, like rests).
+* Snubbers are free for slow thermal growth and rigid in the occasional cases; static results are unchanged by them (tested). For each failing line the tool tries a snubber (X, Y or Z) at the supports nearest the worst node, keeps the one that reduces the worst ratio most, up to 4 per line, and rejects any whose thermal movement along its axis exceeds 80 % of its stroke. On the rack a snubber sits only at a beam. Size comes from the load (generic series 3-250 kN, placeholder); QC reports idle snubbers, binding, over-capacity and snubbers that need steel not in the model.
+* Not covered: dynamic (response-spectrum / time-history) analysis, wind, water hammer, user-defined load cases, spring hangers hung from overhead steel (springs are base-mounted, like rests).
 
 ## Hydrotest and wind cases
 Both are off by default (Stress tab: *Hydrotest (on/off)*, *Wind speed...*, or op `set_dynamic` with `hydrotest` / `wind_speed`).
 * **Hydrotest:** water-filled weight (pipe + water + insulation + valves), test pressure = 1.5 x design (`hydro_pressure_factor`), ambient, no thermal, spring / constant supports pinned (treated as rigid; QC lists them as needing travel stops), snubbers free. Limit: `hydro_stress_factor` (1.35) x cold allowable Sc - a **proxy for 90 % yield**, because yield strength is not in the material table; import your material data and set the factor from it. Per-support hydrotest reactions are in the stress report data.
 * **Wind:** static drag on the pipe, q = 0.5 rho V^2, force per length = q x Kz x Cd x (OD + insulation) with Kz = (z/10 m)^(2/7) (not below 0.7), only the wind component normal to each pipe axis, four horizontal directions (+-X, +-Y), combined with weight and pressure and checked like the other occasional cases (<= 1.33 x Sh). Wind and seismic are separate cases (not combined). Automatic snubbers also work against wind.
 * Not covered: gusts / vortex shedding, shielding by equipment or neighbouring pipes, wind on valves and insulation jackets beyond the diameter increase, vertical wind.
+
+## Response-spectrum analysis
+Switch on with *Response spectrum (on/off)* (Stress tab) or op `set_dynamic` `{"response_spectrum": true}`; it **replaces the static seismic cases** (`seismic_g` then means the peak ground acceleration of the generic spectrum). Code: `autoplant/stress/modal.py`.
+* **Model:** the static beam model with every support held both ways (rests, guides, anchors, springs with their rate, snubbers on their axis; friction and gaps ignored). Mass = pipe + content + insulation + valves, lumped at the nodes, rotations condensed out. Thermal movement is not part of it.
+* **Method:** eigenproblem -> participation factors in X, Y, Z -> modal response per direction -> mode combination **CQC** (equal damping) or SRSS -> **missing-mass correction** with the zero-period acceleration for modes above the cut-off (33 Hz) -> SRSS of the three directions (vertical = horizontal x `seismic_vertical_ratio`). Member forces are combined as magnitudes, converted to stress with the same SIFs, and **added to the sustained stress** at the node; the limit is the same 1.33 x Sh as the other occasional cases.
+* **Spectrum:** your own table of (frequency Hz, acceleration g) at the stated damping (`rs_spectrum`, *Spectrum table...*; log-frequency interpolation, last point = ZPA), or the generic broad-band placeholder shape x `seismic_g`. Damping default 5 % (`rs_damping`).
+* **Snubbers** act in the modal model, so adding one changes frequencies and mode shapes; automatic placement now tries X, Y and **Z** (vertical) snubbers at the supports nearest the worst node.
+* **QC / outputs:** modal table (frequencies, mass participation per direction) in the stress report, scene data and viewer; warnings for a fundamental frequency below 3 Hz and for modes up to the cut-off carrying < 90 % of the mass (the rest is covered by the missing-mass term).
+* **Checked against:** cantilever frequencies (beam theory, 1 %), first-mode effective mass 61.3 % and base shear = effective mass x Sa, missing-mass reaction = ZPA x weight, linearity in the spectrum, CQC correlation properties.
+* **Not covered:** time-history analysis, different spectra at different supports (single-support excitation only), nonlinear gaps / friction, soil-structure or rack-structure interaction (the rack is rigid ground), spectrum broadening, closely-spaced-mode rules beyond CQC, Newmark / ASME Code Case N-411 damping.
 
 ## Drawings and the drawing standard
 ```bash
@@ -189,6 +199,6 @@ Without it, STEP is skipped with a clear message; everything else still runs.
 ## Roadmap
 1. Your real piping classes through the importer (the sample is only a template); in-app spec editor.
 2. Reference-deliverable matching: drawing/isometric/BOM formats to your (E3D) standard.
-3. Response-spectrum / transient dynamics, equipment nozzle allowables (API 610 / vendor), support-steel design, spool-per-sheet fabrication drawings.
+3. Time-history / transient dynamics (water hammer, slug flow), equipment nozzle allowables (API 610 / vendor), support-steel design, spool-per-sheet fabrication drawings.
 4. Validate on a real project: your P&ID, line list, spec, equipment data and an engineer-built 3D model to compare against.
 5. P&ID PDF/DWG recognition into DEXPI (public datasets: NORA, PID2Graph).

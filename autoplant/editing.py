@@ -169,7 +169,24 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
                 if v < 0 or v > 100:
                     raise EditError("wind_speed must be between 0 and 100 m/s")
                 prj.wind_speed_ms = v
-            for key, attr in (("hydrotest", "hydrotest"), ("psv_thrust", "psv_thrust"), ("springs", "springs_auto"), ("snubbers", "snubbers_auto")):
+            if "rs_damping" in op:
+                z = float(op["rs_damping"])
+                if not 0.005 <= z <= 0.2:
+                    raise EditError("rs_damping must be between 0.005 and 0.2 (critical damping ratio)")
+                prj.rs_damping = z
+            if "rs_combination" in op:
+                if op["rs_combination"] not in ("cqc", "srss"):
+                    raise EditError("rs_combination must be cqc or srss")
+                prj.rs_combination = op["rs_combination"]
+            if "rs_spectrum" in op:
+                try:
+                    pts = [[float(f), float(a)] for f, a in (op["rs_spectrum"] or [])]
+                except (TypeError, ValueError):
+                    raise EditError("rs_spectrum must be a list of [frequency Hz, acceleration g] pairs")
+                if pts and (len(pts) < 2 or any(f <= 0 or a < 0 for f, a in pts) or len({f for f, _ in pts}) != len(pts)):
+                    raise EditError("rs_spectrum needs at least 2 points with distinct positive frequencies and non-negative accelerations")
+                prj.rs_spectrum = sorted(pts)
+            for key, attr in (("response_spectrum", "response_spectrum"), ("hydrotest", "hydrotest"), ("psv_thrust", "psv_thrust"), ("springs", "springs_auto"), ("snubbers", "snubbers_auto")):
                 if key in op:
                     setattr(prj, attr, bool(op[key]))
         elif kind == "reroute":

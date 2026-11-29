@@ -72,13 +72,13 @@ def auto_snubbers(prj: Project, routes: dict, std: Profile, result: analysis.Str
                 ls = cur.lines[ln.id]
                 run = sup.Run(prj, ln, routes[ln.id], std)
                 ws = ls.worst_occ[0]
-                hosts = sorted([s for s in prj.supports if s.line == ln.id and s.kind != "snubber"], key=lambda s: abs(s.s - ws))[:3]
+                hosts = sorted([s for s in prj.supports if s.line == ln.id and s.kind != "snubber"], key=lambda s: abs(s.s - ws))[:4]
                 spots = [(h.s, h) for h in hosts]
                 if run.free(ws) and 300 < ws < run.L - 300 and sup._on_rack_leg(prj, run, ws) is None:        # on the rack a snubber must sit at a beam (= at a support)
                     spots.append((ws, None))
                 n_have = sum(1 for s in prj.supports if s.line == ln.id and s.kind == "snubber")
                 for s_pos, host in spots:
-                    for axis in ("x", "y"):
+                    for axis in ("x", "y", "z"):
                         if any(x.line == ln.id and x.kind == "snubber" and x.axis == axis and abs(x.s - s_pos) < 200 for x in prj.supports):
                             continue
                         cand = _mk(prj, routes, std, ln, s_pos, axis, n_have + 1, host)

@@ -23,7 +23,7 @@ def data(prj: Project, res, log) -> dict:
                       "material_source": ls.material_source,
                       "nodes": [{"p": list(n.p), "r_sus": round(float(n.r_sus), 3), "r_exp": round(float(n.r_exp), 3), "disp": list(n.disp), "kind": n.kind} for n in ls.nodes]}
     supports = {t: {k: (round(float(v), 1) if isinstance(v, float) else v) for k, v in s.items()} for t, s in res.supports.items()}
-    return {"lines": lines, "supports": supports, "nozzles": res.nozzles, "loop": log, "failed_networks": res.failed_networks,
+    return {"modal": res.modal, "lines": lines, "supports": supports, "nozzles": res.nozzles, "loop": log, "failed_networks": res.failed_networks,
             "assumptions": ASSUMPTIONS, "external": {"source": (prj.stress_external or {}).get("source")}}
 
 
@@ -63,6 +63,11 @@ def markdown(prj: Project, res, log) -> str:
     if snub:
         out += ["", "## Snubbers (occasional loads)", "", "| Tag | Line | Axis | Occasional load kN | Thermal travel along axis mm |", "|---|---|---|---|---|"]
         out += [f"| {t_} | {v['line']} | {v['axis'].upper()} | {v['occ_load_n'] / 1000:.2f} | {v['travel_axis_mm']:.1f} |" for t_, v in snub]
+    if res.modal:
+        out += ["", "## Response spectrum - modal results", "", "| Network | Modes | Cut-off Hz | f1 Hz | f2 Hz | f3 Hz | Mass X | Mass Y | Mass Z |", "|---|---|---|---|---|---|---|---|---|"]
+        for m in res.modal:
+            fq = (m["freqs"] + [0, 0, 0])[:3]
+            out.append(f"| {m['network']} | {m['n_modes']} | {m['cutoff_hz']:g} | {fq[0]:.2f} | {fq[1]:.2f} | {fq[2]:.2f} | {m['mass_fraction']['x']:.0%} | {m['mass_fraction']['y']:.0%} | {m['mass_fraction']['z']:.0%} |")
     if res.occ_notes:
         out += ["", "## Notes", ""] + [f"- {n}" for n in res.occ_notes]
     if res.nozzles:

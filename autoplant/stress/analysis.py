@@ -11,7 +11,7 @@ from ..model import Project, Route
 from ..standards import Profile
 from .. import supports as sup
 from ..drawing.spools import _cum, point_at
-from . import solver as S, code, materials, springs as spr
+from . import solver as S, code, materials, springs as spr, modal as modal_mod
 
 G_ACC = 9.81
 VALVE_STIFF = 5.0
@@ -61,6 +61,7 @@ class StressResult:
     failed_networks: list = field(default_factory=list)
     occ_enabled: bool = False
     hydro_enabled: bool = False
+    modal: list = field(default_factory=list)
     occ_notes: list = field(default_factory=list)
 
 
@@ -329,7 +330,8 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
     snub_meta: list = []
     cases = []
     gsei = float(getattr(prj, "seismic_g", 0.0) or 0.0)
-    if gsei > 0:
+    rs_on = bool(getattr(prj, "response_spectrum", False)) and (gsei > 0 or bool(prj.rs_spectrum))
+    if gsei > 0 and not rs_on:
         az = gsei * std.seismic_vertical_ratio
         for nm, (ax, ay) in (("+X", (gsei, 0.0)), ("-X", (-gsei, 0.0)), ("+Y", (0.0, gsei)), ("-Y", (0.0, -gsei))):
             cases.append((f"SEISMIC {nm}", (ax, ay, az), None, None))
@@ -361,7 +363,7 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 f_ = -d_ * thrust
                 cases.append((f"PSV THRUST {lid}", (0.0, 0.0, 0.0), {key_to_idx[(lid, round(r_.L, 1))]: np.array([f_[0], f_[1], f_[2], 0.0, 0.0, 0.0])}, None))
                 result.occ_notes.append(f"{lid}: relief-valve thrust estimated at {thrust / 1000:.1f} kN (screening formula, replace with the relief-system calculation)")
-    if cases:
+    if cases or rs_on:
         result.occ_enabled = True
         snub_r = []
         for lid, r_ in runs.items():
@@ -401,6 +403,39 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 rr = oc.reactions[ri]
                 cur = occ_react.get(ri, np.zeros(6))
                 occ_react[ri] = np.maximum(cur, np.abs(rr))
+        if rs_on:
+            pts = prj.rs_spectrum or modal_mod.builtin_points(gsei)
+            try:
+                rs = modal_mod.response_spectrum(S.Frame(nodes, elems, restr + snub_r, loads), modal_mod.spectrum_fn(pts), prj.rs_damping, prj.rs_combination,
+                                                 std.seismic_vertical_ratio, std.rs_cutoff_hz)
+            except ValueError as e:
+                rs = None
+                result.occ_notes.append(f"response-spectrum analysis of network {net[0].id} failed: {e}")
+            if rs is not None:
+                result.modal.append({"network": net[0].id, "freqs": [round(f, 3) for f in rs["freqs"][:20]], "n_modes": rs["n_modes"], "cutoff_hz": rs["cutoff_hz"],
+                                     "mass_fraction": {"x": round(rs["fractions"][0], 3), "y": round(rs["fractions"][1], 3), "z": round(rs["fractions"][2], 3)},
+                                     "missing_mass": bool(rs["missing_mass"])})
+                for ei, (el, meta) in enumerate(zip(elems, elem_meta)):
+                    for end, nidx in ((0, el.n1), (1, el.n2)):
+                        q = rs["elem_q"][ei, end]
+                        kind_, nrm, ii, io = node_kind.get(nidx, ("straight", None, 1.0, 1.0))
+                        Mg = q[1:4]
+                        if nrm is None:
+                            mi, mo = 0.0, float(np.linalg.norm(Mg))
+                        else:
+                            mi = abs(float(Mg @ nrm))
+                            mo = math.sqrt(max(float(Mg @ Mg) - mi * mi, 0.0))
+                        srs = code.sustained(q[0], meta["A"], mi, mo, ii, io, meta["Z"], 0.0, meta["d"], meta["t"])
+                        v = per_node.get(nidx, {"SL": 0.0})["SL"] + srs
+                        if v > occ_node.get(nidx, (0.0, ""))[0]:
+                            occ_node[nidx] = (v, "RESPONSE SPECTRUM")
+                for ri in range(len(restr) + len(snub_r)):
+                    cur = occ_react.get(ri, np.zeros(6))
+                    occ_react[ri] = np.maximum(cur, np.abs(rs["react"][ri]) + (np.abs(sus.reactions[ri]) if ri < len(restr) else 0.0))
+                note = (f"response spectrum: {'user-defined spectrum' if prj.rs_spectrum else 'generic broad-band placeholder spectrum, PGA %g g' % gsei}, "
+                                        f"damping {prj.rs_damping:.1%}, {prj.rs_combination.upper()} mode combination")
+                if note not in result.occ_notes:
+                    result.occ_notes.append(note)
     # ---- hydrotest: water-filled, ambient, test pressure, springs pinned (rigid), no thermal, snubbers free
     hydro_node: dict = {}
     hydro_react: dict = {}

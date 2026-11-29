@@ -67,6 +67,9 @@ class Profile(BaseModel):
     psv_dynamic_factor: float = 2.0                  # dynamic load factor on the relief-valve thrust
     snubber_stroke_mm: float = 100.0                 # free movement of the snubber each way; thermal travel must stay within 80 % of it
     snubber_max_per_line: int = 4
+    rs_cutoff_hz: float = 33.0                       # modes above this are rigid: covered by the missing-mass (ZPA) correction
+    rs_min_frequency_hz: float = 3.0                 # QC warning when the fundamental frequency of a network is below this
+    rs_min_mass_fraction: float = 0.9                # QC warning when the modes up to the cut-off carry less of the mass than this (before missing-mass)
     # --- hydrotest and wind (PLACEHOLDER defaults)
     hydro_pressure_factor: float = 1.5               # test pressure = factor x design pressure (B31.3 345.4.2, before the temperature correction)
     hydro_stress_factor: float = 1.35                # hydro stress limit = factor x cold allowable Sc (proxy for 90 % yield, which is not in the material table)

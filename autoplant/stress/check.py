@@ -103,6 +103,14 @@ def check(prj: Project, routes: dict, std: Profile, res: analysis.StressResult, 
             for n in res.nozzles:
                 if n.get("F_occ_n", 0.0) > std.nozzle_force_limit_n * std.occasional_factor:
                     add("stress_nozzle", "error", n["line"], f"occasional force on nozzle {n['ref']} is {n['F_occ_n'] / 1000:.1f} kN (limit {std.nozzle_force_limit_n * std.occasional_factor / 1000:.1f} kN)")
+        for m in res.modal:
+            f1 = m["freqs"][0] if m["freqs"] else 0.0
+            if f1 < std.rs_min_frequency_hz:
+                add("stress_modal", "warning", m["network"], f"fundamental frequency of the network is {f1:.2f} Hz (below {std.rs_min_frequency_hz:g} Hz): flexible, large spectral response - add guides / supports")
+            low = [k for k, v in m["mass_fraction"].items() if v < std.rs_min_mass_fraction]
+            if low:
+                add("stress_modal", "warning", m["network"], f"the {m['n_modes']} modes up to {m['cutoff_hz']:g} Hz carry only "
+                    + ", ".join(f"{m['mass_fraction'][k]:.0%} of the mass in {k.upper()}" for k in low) + " - the rest is covered by the missing-mass (ZPA) correction")
         for note in res.occ_notes:
             add("stress_occasional", "warning", "stress", note)
     elif res.occ_notes:
