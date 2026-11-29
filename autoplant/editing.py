@@ -9,7 +9,7 @@ from .model import Project, Route, Equipment, Line, Nozzle, split_ref
 from . import pipeline, rack as rackmod
 from .standards import get_profile
 
-OUTPUTS_DEFAULT = ["ifc", "dxf", "iso_pdf", "iso_svg", "iso_dxf", "ga_pdf", "ga_dxf", "bom_csv", "qc_report", "clash_report", "viewer", "stress"]
+OUTPUTS_DEFAULT = ["ifc", "dxf", "iso_pdf", "iso_svg", "iso_dxf", "ga_pdf", "ga_dxf", "bom_csv", "qc_report", "clash_report", "viewer", "stress", "design"]
 
 
 class EditError(ValueError):
@@ -164,9 +164,30 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
                 ln.design_temp_c = None if op["temp"] in (None, "") else float(op["temp"])
             if "pressure" in op:
                 ln.design_pressure_bar = None if op["pressure"] in (None, "") else float(op["pressure"])
+            if "flow" in op:
+                ln.flow_m3h = None if op["flow"] in (None, "") else float(op["flow"])
+                if ln.flow_m3h is not None and ln.flow_m3h <= 0:
+                    raise EditError("flow must be > 0 m3/h")
+            if "corrosion" in op:
+                ln.corrosion_mm = None if op["corrosion"] in (None, "") else float(op["corrosion"])
             if "valves" in op:
                 ln.valves = [str(v) for v in op["valves"]]
                 dirty.add(ln.id)          # valve positions depend on the route
+        elif kind == "autosize":
+            from .design import check as dcheck
+            std_ = get_profile(prj.standard)
+            hit = [l for l in prj.lines if (op.get("line") in (None, "all") or l.id == op["line"])]
+            if op.get("line") not in (None, "all") and not hit:
+                raise EditError(f"unknown line {op['line']}")
+            n_ch = 0
+            for l in hit:
+                rec = dcheck.recommended_nps(prj, l, std_)
+                if rec is not None and rec != l.nps:
+                    l.nps = rec
+                    dirty.add(l.id)
+                    n_ch += 1
+            if not n_ch and op.get("line") not in (None, "all"):
+                raise EditError("no flow given for that line, or its size already meets the limits")
         elif kind == "remap_spec":
             to = str(op["to"])
             if prj.specs and to not in prj.specs:

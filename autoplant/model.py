@@ -50,6 +50,8 @@ class Line(BaseModel):
     valves: list[str] = []                # e.g. ["gate", "check"]
     design_temp_c: Optional[float] = None        # for stress analysis; None -> project default / no thermal case
     design_pressure_bar: Optional[float] = None  # barg
+    flow_m3h: Optional[float] = None             # actual volumetric flow (m3/h) for line sizing; None -> not sized
+    corrosion_mm: Optional[float] = None         # corrosion / erosion allowance override (else the spec's, else the design-rule default)
     supports_manual: bool = False         # True: supports on this line were edited by hand and are not regenerated
     # `to` may be "@FREE" (stub to the plant boundary) or "@<line id>" (branch: tee into that line)
 
@@ -128,6 +130,7 @@ class Project(BaseModel):
     seismic_g: float = 0.0                  # static-equivalent horizontal seismic acceleration (g); 0 = not evaluated
     wind_speed_ms: float = 0.0              # design wind speed at 10 m (m/s); 0 = no wind case
     hydrotest: bool = False                 # check the water-filled test condition (weight + test pressure, springs pinned)
+    pt_ratings: dict = {}                   # {"300": [[temp C, bar], ...]} overrides of the built-in flange rating table
     transients: list = []                   # time-history events (water hammer valve closure, force history, base acceleration) - see autoplant.stress.transient
     response_spectrum: bool = False         # replace the static seismic cases by a modal response-spectrum analysis
     rs_damping: float = 0.05                # critical damping ratio of the spectrum and of the CQC combination

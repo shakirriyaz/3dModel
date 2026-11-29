@@ -38,6 +38,14 @@ def scene_dict(prj: Project, routes: dict[str, Route], stamp: str, qc=None, bom=
         if ls is not None and not ls.note:
             l_["stress"] = {"r_sus": round(float(ls.r_sus), 3), "r_exp": round(float(ls.r_exp), 3), "r_occ": round(float(ls.r_occ), 3), "r_hydro": round(float(ls.r_hydro), 3), "sag": round(float(ls.sag_mm), 2), "ok": bool(ls.ok), "temp": ls.temp_c,
                             "nodes": [{"p": list(n.p), "r": round(float(max(n.r_sus, n.r_exp)), 3), "d": list(n.disp)} for n in ls.nodes]}
+        ln_ = next((x for x in prj.lines if x.id == l_["id"]), None)
+        if ln_ is not None:
+            from ..design import check as dchk
+            from ..standards import get_profile as _gp
+            dd = dchk.line_data(prj, routes, _gp(prj.standard), ln_)
+            l_["design"] = {k: (round(float(dd[k]), 3) if isinstance(dd.get(k), float) else dd.get(k)) for k in
+                            ("t_required_nominal", "margin_pct", "mawp_bar", "rating_class", "rating_bar", "velocity_ms", "erosional_ms", "dp_bar_per_100m", "dp_bar") if k in dd}
+            l_["flow"] = ln_.flow_m3h
         l_["design_temp"] = next((x.design_temp_c for x in prj.lines if x.id == l_["id"]), None)
         l_["design_pressure"] = next((x.design_pressure_bar for x in prj.lines if x.id == l_["id"]), None)
     if st:

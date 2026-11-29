@@ -6,7 +6,7 @@ from .model import Project, Route, QCReport
 from .standards import get_profile
 from . import layout, routing, qc, bom, rack, clash, supports
 
-ALL_OUTPUTS = ["ifc", "dxf", "iso_pdf", "iso_svg", "iso_dxf", "ga_pdf", "ga_dxf", "pcf", "stress", "bom_csv", "qc_report", "clash_report", "viewer", "step"]
+ALL_OUTPUTS = ["ifc", "dxf", "iso_pdf", "iso_svg", "iso_dxf", "ga_pdf", "ga_dxf", "pcf", "stress", "design", "bom_csv", "qc_report", "clash_report", "viewer", "step"]
 
 
 @dataclass
@@ -97,6 +97,11 @@ def run(prj: Project, outdir: str, outputs=None, standard: str | None = None, ke
             f.write(st_report.csv_text(st_report.rows(prj, prj._stress[0])))
         with open(out("stress_report.md"), "w") as f:
             f.write(st_report.markdown(prj, *prj._stress))
+    if "design" in outputs:
+        from .design import check as d_check
+        from .stress import report as st_report
+        with open(out("design_report.csv"), "w") as f:
+            f.write(st_report.csv_text(d_check.rows(prj, routes, std)))
     if "pcf" in outputs:
         from .export import pcf as x_pcf
         os.makedirs(os.path.join(outdir, "pcf"), exist_ok=True)

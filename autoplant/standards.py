@@ -74,6 +74,14 @@ class Profile(BaseModel):
     rs_cutoff_hz: float = 33.0                       # modes above this are rigid: covered by the missing-mass (ZPA) correction
     rs_min_frequency_hz: float = 3.0                 # QC warning when the fundamental frequency of a network is below this
     rs_min_mass_fraction: float = 0.9                # QC warning when the modes up to the cut-off carry less of the mass than this (before missing-mass)
+    # --- pressure design and line sizing (PLACEHOLDER defaults)
+    default_corrosion_mm: float = 1.5                # when neither the line nor the spec gives an allowance
+    joint_quality_factor: float = 1.0                # E in B31.3 304.1.2 (1.0 seamless; 0.85 ERW)
+    max_velocity_liquid_ms: float = 3.0
+    max_velocity_gas_ms: float = 30.0                # and never above the API RP 14E erosional velocity
+    max_dp_liquid_bar_100m: float = 0.5
+    max_dp_gas_fraction: float = 0.1                 # of the absolute line pressure over the whole line
+    min_velocity_ms: float = 0.3                     # sedimentation / slugging warning for liquids
     # --- hydrotest and wind (PLACEHOLDER defaults)
     hydro_pressure_factor: float = 1.5               # test pressure = factor x design pressure (B31.3 345.4.2, before the temperature correction)
     hydro_stress_factor: float = 1.35                # hydro stress limit = factor x cold allowable Sc (proxy for 90 % yield, which is not in the material table)
