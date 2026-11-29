@@ -6,7 +6,7 @@ from ..model import Project, Route
 from .. import rack as rackmod
 from .canvas import Sheet
 from .standard import DrawingStandard
-from . import titleblock
+from . import titleblock, gadims
 
 SCALES = [20, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 5000]
 VIEWS = {"plan": ("PLAN", 0, 1), "elev_x": ("ELEVATION LOOKING NORTH", 0, 2), "elev_y": ("ELEVATION LOOKING WEST", 1, 2)}
@@ -26,6 +26,9 @@ def _extent(prj, routes, ia, ib):
             add(p)
     for _, a, b in rackmod.boxes(prj):
         add(a), add(b)
+    from .. import structure as _structure
+    for _, a, b in _structure.members(prj):
+        add(a), add(b)
     return lo, hi
 
 
@@ -39,7 +42,8 @@ def build_ga(prj: Project, routes: dict[str, Route], std: DrawingStandard, ok: b
         "title": f"GENERAL ARRANGEMENT - {title}", "line": "-", "spec": "-", "service": "", "size": "", "project": prj.name[:34],
         "from": "", "to": "", "doc_no": std.doc_number_ga.format(project=(std.project_no or "PRJ"), view=view.upper(), sheet=sheet_no),
         "sheet": sheet_no, "sheets": sheets}, ok, stamp)
-    area = (x0 + 12, tb[3] + 10, x1 - 12, y1 - 12)
+    table = bool(std.ga_dimensions and view == "plan")
+    area = (x0 + 40 if std.ga_dimensions else x0 + 12, tb[3] + (38 if std.ga_dimensions else 10), x1 - 12 - (std.ga_table_width if table else 0.0), y1 - 12)
     lo, hi = _extent(prj, routes, ia, ib)
     wd, ht = hi[0] - lo[0], hi[1] - lo[1]
     aw, ah = area[2] - area[0], area[3] - area[1]
@@ -70,6 +74,20 @@ def build_ga(prj: Project, routes: dict[str, Route], std: DrawingStandard, ok: b
     for name, a, b in rackmod.boxes(prj):
         p0, p1 = T(a), T(b)
         sh.rect(min(p0[0], p1[0]), min(p0[1], p1[1]), abs(p1[0] - p0[0]) or 0.3, abs(p1[1] - p0[1]) or 0.3, std.w_thin * 0.7, None, "grey", "THIN")
+
+    # platforms, ladders, stairs
+    from .. import structure as _structure
+    for name, a, b in _structure.members(prj):
+        p0, p1 = T(a), T(b)
+        w_, h_ = abs(p1[0] - p0[0]), abs(p1[1] - p0[1])
+        if name.endswith("-DECK"):
+            sh.rect(min(p0[0], p1[0]), min(p0[1], p1[1]), w_ or 0.3, h_ or 0.3, std.w_thin * 1.2, None, "green", "THIN")
+            if view == "plan":
+                sh.text((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2 - 0.8, name[:-5], std.text_h * 0.8, anchor="c", color="green")
+            else:
+                sh.text((p0[0] + p1[0]) / 2, max(p0[1], p1[1]) + 1.0, f"{name[:-5]} EL {b[2]:.0f}", std.text_h * 0.7, anchor="c", color="green")
+        elif "-RAIL" not in name:
+            sh.rect(min(p0[0], p1[0]), min(p0[1], p1[1]), w_ or 0.3, h_ or 0.3, std.w_thin * 0.8, None, "green", "THIN")
 
     # equipment
     for e in prj.equipment:
@@ -125,13 +143,21 @@ def build_ga(prj: Project, routes: dict[str, Route], std: DrawingStandard, ok: b
                 sh.line([q0, q], std.w_thin * 1.4, "grey", layer="SYMBOL")
             sh.rect(q[0] - 0.9, q[1] - 0.9, 1.8, 1.8, std.w_thin, col if s_.kind != "rest" else None, col, "SYMBOL")
 
+    # dimensions and schedules
+    if std.ga_dimensions:
+        if view == "plan":
+            rows = gadims.draw_plan(sh, prj, routes, std, T, ia, ib, lo, hi, area, scale)
+            gadims.equipment_table(sh, std, area[2] + 6, y1 - 20, rows, max_rows=int((y1 - 20 - tb[3] - 12) / 3.4) - 3)
+        else:
+            gadims.draw_elevation(sh, prj, routes, std, T, ia, ib, lo, hi, area, scale)
+
     # north arrow (plan) / elevation datum (elevations)
     ax, ay = area[2] - 14, area[3] - 14
     if view == "plan":
         sh.circle(ax, ay, 9, std.w_thin)
         sh.arrow((ax, ay - 8), (ax, ay + 8), 5, std.w_thin)
         sh.text(ax - 1.4, ay + 10.5, "N", std.text_h * 1.3, bold=True)
-    else:
+    elif not std.ga_dimensions:
         for z in range(0, int(hi[1]) + 2000, 2000):
             pz = T((0, 0, z))[1] if ib == 2 else None
             if pz is not None and area[1] <= pz <= area[3]:

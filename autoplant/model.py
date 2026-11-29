@@ -114,6 +114,8 @@ class Support(BaseModel):
     axis: str = ""                       # global restraint direction: x | y | z
     capacity_n: float = 0.0
     stroke_mm: float = 0.0
+    steel_section: str = ""              # stanchion section from the steel design (autoplant.design.steel)
+    steel_util: float = 0.0
     shim_mm: float = 0.0                 # height change for the line's slope (negative = lower)
 
 
@@ -130,6 +132,8 @@ class Project(BaseModel):
     spec_source: dict = {}                   # {name, sha1, imported_at, warnings: [...]}
     supports: list[Support] = []
     install_temp_c: float = 20.0
+    platforms: list[dict] = []              # generated access platforms / ladders / stairs (autoplant.structure)
+    platforms_auto: bool = True
     nozzle_allow_per_nps: dict = {}         # equipment kind -> [N, N*m] per NPS inch (overrides the design-rule table)
     stress_code: str = "B31.3"              # B31.3 | B31.1 | EN13480 | B31.4 | B31.8 (see autoplant.stress.code.Rule)
     smys_mpa: float = 245.0                 # specified minimum yield strength for the pipeline codes (placeholder: grade B)
@@ -153,6 +157,7 @@ class Project(BaseModel):
     equipment: list[Equipment]
     lines: list[Line]
 
+    _steel: Any = PrivateAttr(default=None)        # runtime: steel schedule rows of the last build
     _stems: Any = PrivateAttr(default=None)        # runtime: valve stem choices of the last build
     _stress: Any = PrivateAttr(default=None)       # runtime: (StressResult, loop log) of the last build - not saved
 

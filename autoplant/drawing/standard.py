@@ -47,6 +47,8 @@ class DrawingStandard(BaseModel):
     show_north: bool = True
     show_spools: bool = True
     show_supports: bool = True
+    ga_dimensions: bool = True          # general arrangement: dimension chains, EL labels, equipment coordinate table
+    ga_table_width: float = 92.0        # width reserved for the equipment coordinate table at the right of the plan sheet (mm)
     # --- fabrication
     spool_max_length: float = 12000.0   # transport / shop limit; longer runs get field welds
     spool_fmt: str = "S{n}"

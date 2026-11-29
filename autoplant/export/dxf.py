@@ -38,6 +38,11 @@ def write_dxf(prj: Project, routes: dict[str, Route], path: str, stamp: str):
         msp.add_lwpolyline([(lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])], close=True, dxfattribs={"layer": "RACK"})
         msp.add_lwpolyline([(lo[0], lo[2] + off), (hi[0], lo[2] + off), (hi[0], hi[2] + off), (lo[0], hi[2] + off)],
                            close=True, dxfattribs={"layer": "RACK"})
+    doc.layers.add("PLATFORM", color=3)
+    from .. import structure as _structure
+    for name, lo, hi in _structure.members(prj):
+        msp.add_lwpolyline([(lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])], close=True, dxfattribs={"layer": "PLATFORM"})
+        msp.add_lwpolyline([(lo[0], lo[2] + off), (hi[0], lo[2] + off), (hi[0], hi[2] + off), (lo[0], hi[2] + off)], close=True, dxfattribs={"layer": "PLATFORM"})
     for ln in prj.lines:
         rt = routes.get(ln.id)
         if rt is None or rt.status != "routed":

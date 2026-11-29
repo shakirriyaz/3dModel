@@ -262,7 +262,7 @@ def check(prj: Project, routes: dict, std: Profile, stems: dict | None = None) -
         add("valve_access", "warning", lid, f"{vt} valve: no clear stem/handwheel direction (up, sideways) - blocked by {hit}; move the valve or re-route", pos)
     if high:
         add("valve_operability", "warning", "valves", f"{len(high)} hand valve(s) have the handwheel above {std.max_operable_height_mm:.0f} mm "
-            f"(e.g. {high[0][0]} {high[0][1]} at EL {high[0][2]:.0f}): need a platform or chainwheel - see the platform schedule", high[0][3])
+            f"(e.g. {high[0][0]} {high[0][1]} at EL {high[0][2]:.0f}): fit a chainwheel, or a platform where the handwheel is above {std.platform_min_height_mm:.0f} mm (see the platform schedule)", high[0][3])
     # pump suction
     for ln in prj.lines:
         rt = routes.get(ln.id)

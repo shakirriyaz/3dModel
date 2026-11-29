@@ -27,11 +27,12 @@ def scene_dict(prj: Project, routes: dict[str, Route], stamp: str, qc=None, bom=
                           "from": ln.from_, "to": ln.to, "spec": ln.spec, "service": ln.service,
                           "route": rt.note or "open routing", "loops": rt.loops, "vents_drains": rt.vents_drains, "valve_stems": rt.valve_stems, "expansion_joints": ln.expansion_joints, "insulation": ln.insulation_mm, "slope": ln.slope_pct,
                           "valves": [[v, p] for v, p in rt.valve_positions]})
-    steel = [{"id": n, "lo": lo, "hi": hi} for n, lo, hi in rackmod.boxes(prj)]
+    from .. import structure as _structure
+    steel = [{"id": n, "lo": lo, "hi": hi} for n, lo, hi in list(rackmod.boxes(prj)) + _structure.members(prj)]
     sup = [{"id": s.id, "line": s.line, "kind": s.kind, "mounting": s.mounting, "p": s.pos, "h": s.height, "s": s.s,
             "load_op": s.load_op_n, "load_hydro": s.load_hydro_n, "lateral": s.lateral_n, "code": s.code, "desc": s.description,
             "auto": s.auto, "note": s.note, "hot": s.hot_load_n, "cold": s.cold_load_n, "rate": s.spring_rate_n_mm, "travel": s.travel_mm,
-            "axis": s.axis, "capacity": s.capacity_n} for s in prj.supports]
+            "axis": s.axis, "capacity": s.capacity_n, "section": s.steel_section, "util": s.steel_util} for s in prj.supports]
     st = prj._stress[0] if prj._stress is not None else None
     for l_ in lines:
         ls = st.lines.get(l_["id"]) if st else None
@@ -56,7 +57,7 @@ def scene_dict(prj: Project, routes: dict[str, Route], stamp: str, qc=None, bom=
     d = {"name": prj.name, "stamp": stamp, "equipment": eq, "lines": lines, "steel": steel, "supports": sup,
          "rack": {"bay": prj.rack.bay, "active": prj.rack.active},
          "stress_log": (prj._stress[1] if prj._stress is not None else []), "stress_nozzles": (st.nozzles if st else []),
-         "stress_on": bool(st and st.lines), "autofix": prj.stress_autofix, "autoloops": prj.stress_autoloops, "springs_auto": prj.springs_auto, "snubbers_auto": prj.snubbers_auto, "seismic_g": prj.seismic_g, "psv_thrust": prj.psv_thrust, "wind_speed": prj.wind_speed_ms, "stress_code": prj.stress_code, "joints": (st.joints if st else []), "response_spectrum": prj.response_spectrum, "rs_damping": prj.rs_damping, "rs_spectrum": prj.rs_spectrum, "modal": (st.modal if st else []), "transient_events": prj.transients, "transients": (st.transients if st else []), "hydrotest": prj.hydrotest, "stress_external": (prj.stress_external or {}).get("source"),
+         "platforms": prj.platforms, "steel_schedule": getattr(prj, "_steel", None) or [], "stress_on": bool(st and st.lines), "autofix": prj.stress_autofix, "autoloops": prj.stress_autoloops, "springs_auto": prj.springs_auto, "snubbers_auto": prj.snubbers_auto, "seismic_g": prj.seismic_g, "psv_thrust": prj.psv_thrust, "wind_speed": prj.wind_speed_ms, "stress_code": prj.stress_code, "joints": (st.joints if st else []), "response_spectrum": prj.response_spectrum, "rs_damping": prj.rs_damping, "rs_spectrum": prj.rs_spectrum, "modal": (st.modal if st else []), "transient_events": prj.transients, "transients": (st.transients if st else []), "hydrotest": prj.hydrotest, "stress_external": (prj.stress_external or {}).get("source"),
          "failed": [{"id": k, "note": v.note} for k, v in routes.items() if v.status != "routed"]}
     if qc is not None:
         d["qc"] = json.loads(qc.model_dump_json())

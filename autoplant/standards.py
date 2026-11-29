@@ -99,6 +99,23 @@ class Profile(BaseModel):
     pump_lift_clearance_mm: float = 1500.0           # free height above a pump (lifting / motor removal)
     exchanger_pull_factor: float = 1.0               # bundle pull-out length as a fraction of the shell length
     pipe_gap_insulated: float = 50.0                 # surface-to-surface gap between insulated pipes
+    # --- supporting steel and platforms (PLACEHOLDER defaults)
+    steel_design_enabled: bool = True
+    steel_fy_mpa: float = 275.0                      # S275
+    steel_gamma: float = 1.1                         # partial factor on the yield strength (design strength fy / gamma)
+    steel_deflection_limit: float = 200.0            # beam deflection <= span / limit
+    platforms_enabled: bool = True
+    platform_live_load_kpa: float = 5.0
+    platform_dead_load_kpa: float = 1.0
+    platform_horizontal_kn: float = 5.0              # horizontal load on a platform (handrail / wind), shared by its columns
+    platform_min_height_mm: float = 2600.0           # handwheels between max_operable_height and this get a chainwheel recommendation, not a platform
+    platform_stand_below_hw_mm: float = 1100.0       # deck this far below the handwheel centre
+    platform_min_size_mm: float = 1200.0             # smallest deck dimension
+    platform_margin_mm: float = 900.0                # deck extends this far beyond the valves it serves
+    platform_headroom_mm: float = 2100.0
+    ladder_max_height_mm: float = 3000.0             # above this a stair is used
+    stair_angle_deg: float = 38.0
+    stair_width_mm: float = 900.0
     # --- hydrotest and wind (PLACEHOLDER defaults)
     hydro_pressure_factor: float = 1.5               # test pressure = factor x design pressure (B31.3 345.4.2, before the temperature correction)
     hydro_stress_factor: float = 1.35                # hydro stress limit = factor x cold allowable Sc (proxy for 90 % yield, which is not in the material table)

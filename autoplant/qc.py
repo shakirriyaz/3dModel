@@ -44,7 +44,7 @@ def run_qc(prj: Project, routes: dict[str, Route], std: Profile, stress=None) ->
               "valve_fit", "duplicate_nozzle_use", "rack_clash", "self_clash", "tee_geometry", "input_note", "spec_unknown", "size_not_in_spec",
               "valve_not_in_spec", "branch_not_in_spec", "builtin_catalogue", "support_span", "support_missing",
               "support_valve", "support_position", "support_load", "support_structure", "support_clash", "stress_conditions", "stress_sustained", "stress_expansion", "stress_sag",
-              "stress_nozzle", "stress_liftoff", "stress_external", "stress_model", "wall_thickness", "pressure_rating", "line_sizing", "design_conditions", "vent_drain", "valve_access", "valve_operability", "pump_suction", "maintenance_clearance", "slope", "insulation_clearance"]
+              "stress_nozzle", "stress_liftoff", "stress_external", "stress_model", "wall_thickness", "pressure_rating", "line_sizing", "design_conditions", "vent_drain", "valve_access", "valve_operability", "pump_suction", "maintenance_clearance", "slope", "insulation_clearance", "platform_clash", "platform_access", "steel_design", "rack_steel_size"]
 
     def add(check, sev, subj, msg, at=None):
         items.append(QCItem(check=check, severity=sev, subject=subj, message=msg,
@@ -220,7 +220,10 @@ def run_qc(prj: Project, routes: dict[str, Route], std: Profile, stress=None) ->
     items += supmod.check(prj, routes, std)
     from . import pipework
     items += pipework.check(prj, routes, std, getattr(prj, "_stems", None))
+    from . import structure
+    items += structure.check(prj, routes, std)
     from .design import check as designcheck
+    items += designcheck.steel_check(prj, std)
     items += designcheck.check(prj, routes, std)
     if stress is not None:
         from .stress import check as stresscheck

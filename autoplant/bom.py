@@ -85,12 +85,29 @@ def build_mto(prj: Project, routes: dict[str, Route]) -> list[dict]:
         a["weight_kg"] += s.weight_kg or 0.0
         a["lines"].add(s.line)
         if s.mounting == "stanchion" and s.height > 0:
-            k2 = ("steel", "STANCHION", "m")
-            st = agg.setdefault(k2, {"kind": "steel", "code": "STANCHION", "description": "Stanchion post, steel section (GENERIC 250 mm - size by load)", "nps": 0,
+            from .design import steel as _st
+            sec = s.steel_section if s.steel_section in _st.HEB else ""
+            code = f"STANCHION-{sec.replace(' ', '')}" if sec else "STANCHION"
+            k2 = ("steel", code, "m")
+            st = agg.setdefault(k2, {"kind": "steel", "code": code, "description": (f"Stanchion post {sec} S275 (sized by load, simplified check)" if sec else "Stanchion post, steel section (GENERIC - size by load)"), "nps": 0,
                                      "unit": "m", "qty": 0.0, "weight_kg": 0.0, "lines": set()})
             st["qty"] += s.height / 1000.0
-            st["weight_kg"] += s.height / 1000.0 * 40.0            # ~40 kg/m generic section
+            st["weight_kg"] += s.height / 1000.0 * (_st.mass_per_m(sec) if sec else 40.0)
             st["lines"].add(s.line)
+    for r in (getattr(prj, "_steel", None) or []):                     # rack beams / columns and platform framing by section
+        if r["kind"] in ("rack beam", "rack column", "platform deck beams", "platform column") and r["section"] != "NONE":
+            code = f"STEEL-{r['section'].replace(' ', '')}"
+            st = agg.setdefault(("steel", code, "m"), {"kind": "steel", "code": code, "description": f"{r['section']} S275 ({r['kind']})", "nps": 0, "unit": "m", "qty": 0.0, "weight_kg": 0.0, "lines": set()})
+            n = r.get("count", 1)
+            st["qty"] += r["length_mm"] / 1000.0 * n
+            st["weight_kg"] += r["mass_kg"]
+    for p in prj.platforms:
+        for code, desc, qty, unit, wt in ((f"PLATFORM-GRATING", "Platform deck grating (indicative)", p["area_m2"], "m2", p["area_m2"] * 25.0),
+                                           (f"PLATFORM-HANDRAIL", "Handrail with toe board (indicative)", p["rail_m"], "m", p["rail_m"] * 12.0),
+                                           (f"ACCESS-{p['access']['type'].upper()}", f"Access {p['access']['type']} to platform (indicative)", 1, "ea", p["weight_kg"] - p["area_m2"] * 45.0 - p["rail_m"] * 12.0)):
+            a = agg.setdefault(("steel", code, unit), {"kind": "steel", "code": code, "description": desc, "nps": 0, "unit": unit, "qty": 0.0, "weight_kg": 0.0, "lines": set()})
+            a["qty"] += qty
+            a["weight_kg"] += max(wt, 0.0)
     for ln in prj.lines:                                   # vents (high points) and drains (low points)
         rt = routes.get(ln.id)
         for vd in (rt.vents_drains if rt is not None else []):
@@ -103,7 +120,7 @@ def build_mto(prj: Project, routes: dict[str, Route]) -> list[dict]:
     rows = []
     for a in sorted(agg.values(), key=lambda a: (["pipe", "elbow", "branch", "flange", "gasket", "bolting", "valve", "support", "steel"].index(a["kind"]), a["nps"], a["code"])):
         rows.append({"kind": a["kind"], "code": a["code"], "description": a["description"], "nps": a["nps"], "unit": a["unit"],
-                     "qty": round(a["qty"], 2) if a["unit"] == "m" else int(round(a["qty"])), "weight_kg": round(a["weight_kg"], 1),
+                     "qty": round(a["qty"], 2) if a["unit"] in ("m", "m2") else int(round(a["qty"])), "weight_kg": round(a["weight_kg"], 1),
                      "lines": len(a["lines"])})
     return rows
 

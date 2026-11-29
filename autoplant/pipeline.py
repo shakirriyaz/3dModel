@@ -6,7 +6,7 @@ from .model import Project, Route, QCReport
 from .standards import get_profile
 from . import layout, routing, qc, bom, rack, clash, supports
 
-ALL_OUTPUTS = ["ifc", "dxf", "iso_pdf", "iso_svg", "iso_dxf", "ga_pdf", "ga_dxf", "pcf", "stress", "design", "bom_csv", "qc_report", "clash_report", "viewer", "step"]
+ALL_OUTPUTS = ["ifc", "dxf", "iso_pdf", "iso_svg", "iso_dxf", "ga_pdf", "ga_dxf", "pcf", "stress", "design", "steel", "bom_csv", "qc_report", "clash_report", "viewer", "step"]
 
 
 @dataclass
@@ -57,6 +57,10 @@ def build_model(prj: Project, standard: str | None = None, keep: dict | None = N
         prj._stress = (sres, log)
     from . import pipework
     prj._stems = pipework.finalize(prj, routes, std)
+    from . import structure
+    from .design import steel as steel_design
+    structure.generate(prj, routes, std, prj._stems)
+    prj._steel = steel_design.design(prj, routes, std)
     report = qc.run_qc(prj, routes, std)
     return std, routes, report
 
@@ -104,6 +108,14 @@ def run(prj: Project, outdir: str, outputs=None, standard: str | None = None, ke
         from .stress import report as st_report
         with open(out("design_report.csv"), "w") as f:
             f.write(st_report.csv_text(d_check.rows(prj, routes, std)))
+    if "steel" in outputs:
+        from .stress import report as st_report
+        with open(out("steel_schedule.csv"), "w") as f:
+            f.write(st_report.csv_text(prj._steel or []))
+        with open(out("platform_schedule.csv"), "w") as f:
+            f.write(st_report.csv_text([{"platform": p["id"], "el_mm": p["el_mm"], "area_m2": p["area_m2"], "rail_m": p["rail_m"], "access": p["access"]["type"], "access_side": p["access"]["side"],
+                                         "over_rack": p["over_rack"], "columns": len(p["columns"]), "weight_kg": p["weight_kg"],
+                                         "serves": "; ".join(f"{s['line']} {s['valve']} (hw EL {s['hw_el']})" for s in p["serves"])} for p in prj.platforms]))
     if "pcf" in outputs:
         from .export import pcf as x_pcf
         os.makedirs(os.path.join(outdir, "pcf"), exist_ok=True)

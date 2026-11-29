@@ -136,3 +136,28 @@ def check(prj: Project, routes: dict, std: Profile) -> list[QCItem]:
     if other_mat:
         add("pressure_rating", "warning", "design", f"{len(other_mat)} line(s) are not carbon steel: the built-in flange rating table (group 1.1) does not apply - import your ratings (project.pt_ratings)")
     return items
+
+
+def steel_check(prj: Project, std: Profile) -> list[QCItem]:
+    """QC of the steel design: members without an adequate listed section, high utilisation, modelled rack steel smaller than the required sections."""
+    from . import steel
+    from .. import rack as rackmod
+    items: list[QCItem] = []
+    rows = getattr(prj, "_steel", None) or []
+
+    def add(check_, sev, subj, msg):
+        items.append(QCItem(check=check_, severity=sev, subject=subj, message=msg, key=f"{check_}|{subj}|{msg}"))
+    for r in rows:
+        if r["section"] == "NONE":
+            add("steel_design", "error", r["member"], f"{r['kind']} {r['member']}: no listed section carries {r['load_kN']} kN over {r['length_mm'] / 1000:.1f} m (utilisation {r['util']:.2f}) - add a bay / intermediate support or use a built-up section")
+    beams = [r for r in rows if r["kind"] == "rack beam" and r["section"] != "NONE"]
+    cols = [r for r in rows if r["kind"] == "rack column" and r["section"] != "NONE"]
+    if beams:
+        deep = max(beams, key=lambda r: steel.depth(r["section"]))
+        if steel.depth(deep["section"]) > rackmod.BEAM_DEPTH + 1e-6:
+            add("rack_steel_size", "warning", "rack", f"the rack beams in the 3D model are {rackmod.BEAM_DEPTH:.0f} mm deep (nominal); the loads need up to {deep['section']} ({deep['member']}) - the geometry is not resized")
+    if cols:
+        wide = max(cols, key=lambda r: steel.depth(r["section"]))
+        if steel.depth(wide["section"]) > rackmod.COL + 1e-6:
+            add("rack_steel_size", "warning", "rack", f"the rack columns in the 3D model are {rackmod.COL:.0f} mm (nominal); the loads need up to {wide['section']} ({wide['member']}) - the geometry is not resized")
+    return items

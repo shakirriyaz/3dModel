@@ -76,6 +76,14 @@ def write_ifc(prj: Project, routes: dict[str, Route], path: str):
         item = sb.extrude(prof, magnitude=sz, position=((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))
         make("IfcColumn" if "-C" in name else "IfcBeam", name, [item], props={"Role": "pipe rack steel"})
 
+    from .. import structure as _structure
+    for name, lo, hi in _structure.members(prj):
+        sx, sy, sz = hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]
+        prof = sb.rectangle(size=(sx, sy))
+        item = sb.extrude(prof, magnitude=sz, position=((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))
+        cls = "IfcSlab" if "-DECK" in name else ("IfcColumn" if "-C" in name else ("IfcRailing" if "-RAIL" in name else "IfcStair"))
+        make(cls, name, [item], props={"Role": "access platform"})
+
     for s in prj.supports:
         ln_ = next((l for l in prj.lines if l.id == s.line), None)
         r_ = prj.dims(ln_).r if ln_ else 50.0

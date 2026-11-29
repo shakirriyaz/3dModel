@@ -141,6 +141,36 @@ Events live in the project (`transients`) and are added with op `add_transient` 
 * **QC:** `surge_pressure` error when design pressure + surge exceeds 1.33 x design pressure (B31.3 302.2.4 style) with the fix options in the message; the dynamic stress is reported as `stress_occasional`.
 * **Not modelled:** fluid-structure interaction, column separation / cavitation, branches and pumps in the surge model, the downstream (negative) wave, nonlinear valve closure curves, friction other than the damping constant, gaps / friction at supports (all supports are held in the dynamic model), time-varying temperature. Use a surge program (AFT Impulse, Pipenet, Flowmaster) for the pressure history of a real network and import it as a force history.
 
+## Pressure design, flange ratings and line sizing
+`autoplant/design/` - checked in QC for every line that has a design pressure (set it per line, or in the design rules):
+* **Wall thickness** (ASME B31.3 304.1.2: t = P D / 2(S E W + P Y) + corrosion, 12.5 % mill tolerance), S from the material table at the design temperature (import yours), Y by temperature, E from `joint_quality_factor`; error with the lightest sufficient schedule (Sch 40/80/160 table of B36.10M values - verify) or "even Sch 160 is not enough"; MAWP of the chosen wall is reported.
+* **Flange class** from the spec's `rating` (150-2500): built-in ASME B16.5 group 1.1 (carbon steel) table as commonly tabulated - **verify it**, and override per class with `project.pt_ratings`; stainless / alloy lines are not covered by the built-in table (warning).
+* **Line sizing** for lines with `flow_m3h`: velocity, API RP 14E erosional velocity, Darcy-Weisbach pressure drop (Swamee-Jain) with equivalent lengths of the routed pipe, fittings and valves; limits per phase in the design rules; recommended NPS; op `autosize` applies it (re-routes). Fluid properties come from the service name (placeholder tables).
+* Output `design_report.csv`; per-line values in the viewer. Not covered: two-phase flow, compressible-flow pressure drop beyond the fractional limit, relief-valve sizing, pump head / NPSH, line-by-line pressure-temperature rating of valves and fittings (only the flange class).
+
+## Pipework design rules
+`autoplant/pipework.py` (post-processing of the routed model; nothing changes the routes):
+* **Vents and drains:** high points of liquid lines get a vent, every low point a drain (NPS from the line size), at the middle of the extreme horizontal leg; shown in the MTO as assemblies; QC when the leg is too short.
+* **Valves:** stem direction chosen (up, else sideways) from the handwheel envelope against equipment, steel and other pipes; `valve_access` warning when none is clear; `valve_operability` for handwheels above 2 m (chainwheel) - above 2.6 m a platform is generated (below).
+* **Pump suction:** straight length >= 5 D before the suction flange. **Maintenance zones:** pump front and lifting space, exchanger bundle pull-out - warnings when something stands in them (checked, not yet avoided by the router).
+* **Slope:** `slope_pct` per line, realised by support heights (`shim_mm`, stanchion height / shim plates); **insulation:** `insulation_mm` enlarges the clash radius in routing and QC and the weights; insulated surface gap check.
+
+## Stress completions: codes, nozzles, flanges, expansion joints
+* **Codes** (`set_stress code`): B31.3 (default), B31.1 (0.75 i M/Z, k = 1.15), EN 13480 (same formulas, your design stresses as Sh/Sc), B31.4 and B31.8 (pipelines: SL <= 0.75 x 0.72 SMYS / 0.75 F SMYS, SE <= 0.72 SMYS, occasional <= 0.8 SMYS; SMYS and F are project inputs, placeholder 245 MPa / 0.72). The formulas are standard hand-calculation level; the SIF / flexibility factors are B31.3 App. D for all codes. Allowable stresses for B31.1 / EN come from the material table - import yours.
+* **Nozzle allowables:** per nozzle (`allow_force_n`, `allow_moment_nm`), per equipment kind (N and N*m per NPS inch, op `set_nozzle_allowables`) or global; used by the QC, the support loop and the spring selection. Screening check on resultants, **not** the API 610 / 617 / 661 sum rules and not a local shell stress (WRC 107 / 297 / FEA).
+* **Flange leakage** at the equipment nozzle flanges: equivalent pressure P + 16 M / pi G^3 + 4 F / pi G^2 against the class rating at the design temperature (G = 1.13 x OD placeholder).
+* **Expansion joints:** axial bellows on a line (`add_expansion_joint`: position, rate, capacity): modelled as a flexible element with the pressure thrust applied to both ends; the movement (axial / lateral) is checked against the capacity; warning when a thrust > 1 kN has no main anchor on the line. The tool does not place joints by itself (loops first); the expansion-failure message now tells you the capacity a joint would need.
+
+## Inputs: Excel lists and vector P&ID drawings
+* **Excel** (`.xlsx`): sheets `Equipment`, `Nozzles` (optional), `Lines`; flexible headers and units in brackets (m, mm, bar, kPa, psi, F, C, m3/h, l/s, gpm); line numbers like 6"-P-1001-A1A-IH give size / service / class when columns are missing; template: `/api/lists-template` or `autoplant.io_lists.template_xlsx()`. Imported as a new project, or **merged** into an existing one (workspace Spec ribbon: *Import lists*): new items added, existing ones updated, affected lines re-routed.
+* **P&ID drawings** (`autoplant/io_pid.py`): vector PDF or DXF -> a DRAFT project from the geometry and text (no OCR, no machine learning): equipment from tags (P-101A, V-201, E-105 ...) attached to their symbols, piping networks from the thick orthogonal lines, valves from small symbols on the pipe (type from a nearby tag), sizes / service / class from line numbers. A review overlay (`pid_review.svg`) and an import report list everything uncertain. **Limits:** flow direction is not read (assumed by equipment type, then left to right), no instruments / control loops, scanned images and DWG are rejected with a message (export DXF or vector PDF), tested on synthetic drawings in the common conventions - real drawings from your CAD system will need tuning, so always review the overlay.
+* `autoplant.io_any.load_any` is the single entry point (CLI, web upload, API).
+
+## Dimensioned GA drawings, supporting steel and platforms
+* **GA sheets** carry dimension chains between equipment centres and overall dimensions (plan), a vertical chain of the main elevations, EL labels on the longest horizontal run of every line, and an equipment coordinate table (`ga_dimensions` in the drawing standard; the full list is `equipment_schedule.csv`).
+* **Steel design** (`autoplant/design/steel.py`, simplified hand-calculation level, S275 placeholder): rack tier beams (point loads from the pipes, bending + deflection), rack columns (axial + bending, column curve b), pipe-support stanchions (HEB, cantilever) and platform framing; sections in `steel_schedule.csv`, on the supports, in the MTO; QC for members that nothing in the section list carries; the rack geometry in the 3D model stays at its nominal 300 mm members (warning with the size the loads need). Not covered: connections, lateral-torsional buckling, braced-bay design, foundations, seismic frame action.
+* **Platforms** (`autoplant/structure.py`): decks, handrails, columns (none over the rack lane), ladder (<= 3 m) or stair with the footprint on the first clear side, for hand valves whose handwheel is above 2.6 m; in the IFC / DXF / STEP / viewer / GA, `platform_schedule.csv`, MTO (grating, handrail, access); QC for clashes and obstructed access. Not covered: platforms for instruments / manways, landings above 12 m, davits.
+
 ## Drawings and the drawing standard
 ```bash
 autoplant plant.xml -o out --outputs iso_pdf,iso_svg,iso_dxf,ga_pdf,ga_dxf --drawing-standard my_standard.json
@@ -198,15 +228,17 @@ Without it, STEP is skipped with a clear message; everything else still runs.
   reference deliverable set from a past project. Nothing here copies AVEVA code, formats, icons or screens (clean-room).
 * P&ID files rarely contain equipment sizes, line lengths or supports, so sizes/geometry are **assumed** (flagged as QC warnings).
   Pipe size from the P&ID is used when present, otherwise NPS 4 (warned); branch sizes are assumed.
-* No structural design beyond a generic stanchion/rack, HVAC, cable trays, a full stress analysis (supports use preliminary loads; spring/snubber catalogues are generic; valve weights are estimated unless your spec gives them), or P&ID PDF/DWG recognition yet.
-* Pipe-rack: one straight rack along X, pipes up to ~NPS 14; rack steel is geometry only (no loads/sizing).
-* Spec import reads our open table format. It does **not** read AVEVA's proprietary spec databases (no reverse engineering) - export your spec to CSV/Excel in this layout. Not yet modelled: pressure-temperature rating checks, spec breaks inside a line, tee run/branch dimensions unless you supply them, per-class support/vent/drain rules.
+* No HVAC, cable trays, foundations or structural analysis beyond the simplified member checks; the stress analysis is preliminary (spring/snubber catalogues are generic; valve weights are estimated unless your spec gives them); P&ID recognition reads vector PDF / DXF only (no scans, no DWG).
+* Pipe-rack: one straight rack along X, pipes up to ~NPS 14; rack steel is sized in the schedule but drawn at nominal members.
+* Spec import reads our open table format. It does **not** read AVEVA's proprietary spec databases (no reverse engineering) - export your spec to CSV/Excel in this layout. Not yet modelled: spec breaks inside a line, tee run/branch dimensions unless you supply them, valve / fitting pressure-temperature ratings, per-class support/vent/drain rules.
 * Auth is simple (scrypt passwords, session tokens, roles). Put it behind HTTPS and your SSO/reverse proxy for real use.
 * The team database is SQLite on one server (fine for a small team, not a multi-node deployment).
 
 ## Roadmap
-1. Your real piping classes through the importer (the sample is only a template); in-app spec editor.
-2. Reference-deliverable matching: drawing/isometric/BOM formats to your (E3D) standard.
-3. Equipment nozzle allowables (API 610 / vendor), support-steel design, spool-per-sheet fabrication drawings.
-4. Validate on a real project: your P&ID, line list, spec, equipment data and an engineer-built 3D model to compare against.
-5. P&ID PDF/DWG recognition into DEXPI (public datasets: NORA, PID2Graph).
+1. **Validate on a real project** (your P&ID, line list, spec, equipment data, an engineer-built model and a stress report to compare) - nothing here has been checked against real project data yet; design rules, material tables, catalogues and the drawing standard are placeholders until then.
+2. Reference-deliverable matching: drawing / isometric / BOM formats to your standard.
+3. Valve / fitting pressure-temperature ratings, relief-valve sizing, pump hydraulics (NPSH), two-phase lines.
+4. API 610 / 617 / 661 nozzle rules and local shell stress (WRC), automatic expansion-joint placement, buried pipe, fatigue, flow-induced vibration.
+5. Time-history surge for networks (FSI, cavitation); PDF recognition with symbol detection for scanned drawings.
+6. Cable trays, HVAC, instruments, electrical, underground; plot-plan rules (safety distances, hazardous areas); structural analysis beyond the member checks.
+7. Multi-node deployment, SSO, job queue, backups; desktop / mobile packaging.

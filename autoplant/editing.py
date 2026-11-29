@@ -9,7 +9,7 @@ from .model import Project, Route, Equipment, Line, Nozzle, split_ref
 from . import pipeline, rack as rackmod
 from .standards import get_profile
 
-OUTPUTS_DEFAULT = ["ifc", "dxf", "iso_pdf", "iso_svg", "iso_dxf", "ga_pdf", "ga_dxf", "bom_csv", "qc_report", "clash_report", "viewer", "stress", "design"]
+OUTPUTS_DEFAULT = ["ifc", "dxf", "iso_pdf", "iso_svg", "iso_dxf", "ga_pdf", "ga_dxf", "bom_csv", "qc_report", "clash_report", "viewer", "stress", "design", "steel"]
 
 
 class EditError(ValueError):
