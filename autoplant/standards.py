@@ -82,6 +82,19 @@ class Profile(BaseModel):
     max_dp_liquid_bar_100m: float = 0.5
     max_dp_gas_fraction: float = 0.1                 # of the absolute line pressure over the whole line
     min_velocity_ms: float = 0.3                     # sedimentation / slugging warning for liquids
+    # --- pipework design rules (PLACEHOLDER defaults)
+    vent_drain_nps_small: float = 0.75               # vents / drains for lines up to NPS 6 (1 for up to NPS 14, 1.5 above)
+    min_vent_drain_leg_mm: float = 250.0             # a high / low point leg shorter than this is reported (no room for the tapping)
+    pump_suction_straight_d: float = 5.0             # straight pipe before the suction flange, in pipe diameters
+    valve_stem_base_mm: float = 250.0                # stem + handwheel envelope above the valve axis: base + per-NPS
+    valve_stem_per_nps_mm: float = 35.0
+    handwheel_radius_base_mm: float = 150.0
+    handwheel_radius_per_nps_mm: float = 12.0
+    max_operable_height_mm: float = 2000.0           # handwheel centre above grade reachable without platform / chainwheel
+    pump_clearance_mm: float = 1000.0                # free space in front of a pump (maintenance)
+    pump_lift_clearance_mm: float = 1500.0           # free height above a pump (lifting / motor removal)
+    exchanger_pull_factor: float = 1.0               # bundle pull-out length as a fraction of the shell length
+    pipe_gap_insulated: float = 50.0                 # surface-to-surface gap between insulated pipes
     # --- hydrotest and wind (PLACEHOLDER defaults)
     hydro_pressure_factor: float = 1.5               # test pressure = factor x design pressure (B31.3 345.4.2, before the temperature correction)
     hydro_stress_factor: float = 1.35                # hydro stress limit = factor x cold allowable Sc (proxy for 90 % yield, which is not in the material table)

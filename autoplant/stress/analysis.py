@@ -352,7 +352,8 @@ def analyze_network(prj: Project, routes: dict, std: Profile, net: list, result:
                 ex = (b_ - a_) / max(np.linalg.norm(b_ - a_), 1e-9)
                 proj = math.sqrt(max(1.0 - (ex[0] * wv[0] + ex[1] * wv[1]) ** 2, 0.0))        # only the component of the wind normal to the pipe axis
                 kz = max(0.7, (max((a_[2] + b_[2]) / 2, 1.0) / std.wind_reference_height_mm) ** (2.0 / 7.0))
-                d_eff = meta["d"] + 2 * std.insulation_thickness_mm
+                _l = by[meta["line"]]
+                d_eff = meta["d"] + 2 * (_l.insulation_mm if _l.insulation_mm is not None else std.insulation_thickness_mm)
                 f = q * kz * std.wind_drag_coefficient * d_eff * 1e-6 * proj           # N/mm
                 welems.append(dataclasses.replace(el, w_x=wv[0] * f, w_y=wv[1] * f))
             cases.append((f"WIND {nm}", (0.0, 0.0, 0.0), None, welems))

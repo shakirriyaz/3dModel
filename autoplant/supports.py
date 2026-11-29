@@ -56,8 +56,9 @@ def weights(prj: Project, ln, std: Profile) -> dict:
     di = d - 2 * t
     ai = math.pi / 4 * di * di * 1e-6                       # m^2
     ins = 0.0
-    if std.insulation_thickness_mm > 0:
-        ins = math.pi / 4 * ((d + 2 * std.insulation_thickness_mm) ** 2 - d * d) * 1e-6 * std.insulation_density
+    it = ln.insulation_mm if ln.insulation_mm is not None else std.insulation_thickness_mm
+    if it > 0:
+        ins = math.pi / 4 * ((d + 2 * it) ** 2 - d * d) * 1e-6 * std.insulation_density
     return {"pipe": dm.weight_per_m, "op": ai * density_for(ln.service, std), "hydro": ai * 1000.0, "ins": ins}
 
 

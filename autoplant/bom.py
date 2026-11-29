@@ -91,6 +91,15 @@ def build_mto(prj: Project, routes: dict[str, Route]) -> list[dict]:
             st["qty"] += s.height / 1000.0
             st["weight_kg"] += s.height / 1000.0 * 40.0            # ~40 kg/m generic section
             st["lines"].add(s.line)
+    for ln in prj.lines:                                   # vents (high points) and drains (low points)
+        rt = routes.get(ln.id)
+        for vd in (rt.vents_drains if rt is not None else []):
+            code = f"VENT-DRAIN-{vd['nps']:g}"
+            a = agg.setdefault(("valve", code, "ea"), {"kind": "valve", "code": code, "description": f"Vent / drain assembly NPS {vd['nps']:g}: gate valve + nipple + cap (GENERIC)",
+                                                       "nps": vd["nps"], "unit": "ea", "qty": 0.0, "weight_kg": 0.0, "lines": set()})
+            a["qty"] += 1
+            a["weight_kg"] += 3.0 + 2.0 * vd["nps"]
+            a["lines"].add(ln.id)
     rows = []
     for a in sorted(agg.values(), key=lambda a: (["pipe", "elbow", "branch", "flange", "gasket", "bolting", "valve", "support", "steel"].index(a["kind"]), a["nps"], a["code"])):
         rows.append({"kind": a["kind"], "code": a["code"], "description": a["description"], "nps": a["nps"], "unit": a["unit"],

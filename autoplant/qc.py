@@ -44,7 +44,7 @@ def run_qc(prj: Project, routes: dict[str, Route], std: Profile, stress=None) ->
               "valve_fit", "duplicate_nozzle_use", "rack_clash", "self_clash", "tee_geometry", "input_note", "spec_unknown", "size_not_in_spec",
               "valve_not_in_spec", "branch_not_in_spec", "builtin_catalogue", "support_span", "support_missing",
               "support_valve", "support_position", "support_load", "support_structure", "support_clash", "stress_conditions", "stress_sustained", "stress_expansion", "stress_sag",
-              "stress_nozzle", "stress_liftoff", "stress_external", "stress_model", "wall_thickness", "pressure_rating", "line_sizing", "design_conditions"]
+              "stress_nozzle", "stress_liftoff", "stress_external", "stress_model", "wall_thickness", "pressure_rating", "line_sizing", "design_conditions", "vent_drain", "valve_access", "valve_operability", "pump_suction", "maintenance_clearance", "slope", "insulation_clearance"]
 
     def add(check, sev, subj, msg, at=None):
         items.append(QCItem(check=check, severity=sev, subject=subj, message=msg,
@@ -88,7 +88,7 @@ def run_qc(prj: Project, routes: dict[str, Route], std: Profile, stress=None) ->
     for ln in prj.lines:
         rt = routes.get(ln.id)
         dm = prj.dims(ln)
-        r = dm.r
+        r = dm.rc
         if prj.specs:
             view = prj.spec_view(ln.spec)
             if ln.spec not in prj.specs:
@@ -218,6 +218,8 @@ def run_qc(prj: Project, routes: dict[str, Route], std: Profile, stress=None) ->
                 "pipes intersect" if hard else f"pipe gap < {std.pipe_gap:.0f} mm (legs {i1}/{i2})",
                 _centre(bb1, bb2))
     items += supmod.check(prj, routes, std)
+    from . import pipework
+    items += pipework.check(prj, routes, std, getattr(prj, "_stems", None))
     from .design import check as designcheck
     items += designcheck.check(prj, routes, std)
     if stress is not None:

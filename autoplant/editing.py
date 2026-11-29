@@ -164,6 +164,18 @@ def apply_ops(prj: Project, ops: list[dict]) -> set[str]:
                 ln.design_temp_c = None if op["temp"] in (None, "") else float(op["temp"])
             if "pressure" in op:
                 ln.design_pressure_bar = None if op["pressure"] in (None, "") else float(op["pressure"])
+            if "insulation" in op:
+                v = None if op["insulation"] in (None, "") else float(op["insulation"])
+                if v is not None and not 0 <= v <= 300:
+                    raise EditError("insulation must be between 0 and 300 mm")
+                if v != ln.insulation_mm:
+                    ln.insulation_mm = v
+                    dirty.add(ln.id)               # the clash radius changes
+            if "slope" in op:
+                v = None if op["slope"] in (None, "") else float(op["slope"])
+                if v is not None and not 0 <= v <= 10:
+                    raise EditError("slope must be between 0 and 10 %")
+                ln.slope_pct = v
             if "flow" in op:
                 ln.flow_m3h = None if op["flow"] in (None, "") else float(op["flow"])
                 if ln.flow_m3h is not None and ln.flow_m3h <= 0:

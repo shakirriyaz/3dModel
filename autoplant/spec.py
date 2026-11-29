@@ -227,8 +227,8 @@ class SpecView:
 class Dims:
     """Spec-resolved dimensions for one line."""
 
-    def __init__(self, view: SpecView, nps: float):
-        self.view, self.nps = view, nps
+    def __init__(self, view: SpecView, nps: float, ins: float = 0.0):
+        self.view, self.nps, self.ins = view, nps, ins
 
     @property
     def od(self):
@@ -237,6 +237,11 @@ class Dims:
     @property
     def r(self):
         return self.od / 2
+
+    @property
+    def rc(self):
+        """Clash radius: pipe plus insulation."""
+        return self.od / 2 + self.ins
 
     @property
     def wall(self):

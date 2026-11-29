@@ -51,6 +51,8 @@ class Line(BaseModel):
     design_temp_c: Optional[float] = None        # for stress analysis; None -> project default / no thermal case
     design_pressure_bar: Optional[float] = None  # barg
     flow_m3h: Optional[float] = None             # actual volumetric flow (m3/h) for line sizing; None -> not sized
+    insulation_mm: Optional[float] = None        # insulation thickness (adds to the clash radius and the weight); None -> none for routing, the design-rule default for weights
+    slope_pct: Optional[float] = None            # required fall along the flow (%), realised by the support heights
     corrosion_mm: Optional[float] = None         # corrosion / erosion allowance override (else the spec's, else the design-rule default)
     supports_manual: bool = False         # True: supports on this line were edited by hand and are not regenerated
     # `to` may be "@FREE" (stub to the plant boundary) or "@<line id>" (branch: tee into that line)
@@ -109,6 +111,7 @@ class Support(BaseModel):
     axis: str = ""                       # global restraint direction: x | y | z
     capacity_n: float = 0.0
     stroke_mm: float = 0.0
+    shim_mm: float = 0.0                 # height change for the line's slope (negative = lower)
 
 
 class Project(BaseModel):
@@ -143,6 +146,7 @@ class Project(BaseModel):
     equipment: list[Equipment]
     lines: list[Line]
 
+    _stems: Any = PrivateAttr(default=None)        # runtime: valve stem choices of the last build
     _stress: Any = PrivateAttr(default=None)       # runtime: (StressResult, loop log) of the last build - not saved
 
     def spec_view(self, code: str) -> SpecView:
@@ -151,7 +155,7 @@ class Project(BaseModel):
         return SpecView(self.specs.get(code)) if self.specs else SpecView(None)
 
     def dims(self, ln: "Line") -> Dims:
-        return Dims(self.spec_view(ln.spec), ln.nps)
+        return Dims(self.spec_view(ln.spec), ln.nps, ln.insulation_mm or 0.0)
 
     def eq(self, eid: str) -> Equipment:
         for e in self.equipment:
@@ -166,6 +170,8 @@ class Route(BaseModel):
     points: list[Vec] = []
     valve_positions: list[tuple[str, Vec]] = []
     note: str = ""
+    vents_drains: list[dict] = []          # high-point vents / low-point drains (see autoplant/pipework.py)
+    valve_stems: list[str] = []            # stem direction chosen for each valve (up | +x | -x | +y | -y), in valve_positions order
     loops: list[dict] = []                 # automatic expansion loops added to this route (see stress/flex.py)
 
 

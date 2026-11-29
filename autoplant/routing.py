@@ -90,7 +90,7 @@ class Router:
     def _blocked(self, ln, routed_pts, w0, w1, soft=False):
         """Blocked-cell array for the window [w0, w1) (cell indices, x/y windowed, full z)."""
         g, s = self.g, self.std
-        r = self.prj.dims(ln).r
+        r = self.prj.dims(ln).rc
         half = g.p * 0.5
         shape = (w1[0] - w0[0], w1[1] - w0[1], g.n[2])
         arr = np.zeros(shape, dtype=bool)
@@ -118,7 +118,7 @@ class Router:
         for other in self.prj.lines:
             if other.id == ln.id:
                 continue
-            ro = self.prj.dims(other).r
+            ro = self.prj.dims(other).rc
             infl = r + ro + s.pipe_gap + half
             pts = routed_pts.get(other.id)
             if pts is None:       # reserve nozzle stubs of lines not yet routed
@@ -433,13 +433,13 @@ class Router:
         """Routed lines whose clearance envelope the path `pts` runs through."""
         s = self.std
         by_id = {l.id: l for l in self.prj.lines}
-        r = self.prj.dims(ln).r
+        r = self.prj.dims(ln).rc
         out = []
         related = self._related(ln.id)
         for lid, other in routed_pts.items():
             if lid == ln.id or lid in related:
                 continue
-            infl = r + self.prj.dims(by_id[lid]).r + s.pipe_gap
+            infl = r + self.prj.dims(by_id[lid]).rc + s.pipe_gap
             hit = False
             for a, b in zip(pts, pts[1:]):
                 alo = [min(a[i], b[i]) - infl for i in range(3)]

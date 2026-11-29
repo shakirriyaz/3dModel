@@ -55,6 +55,8 @@ def build_model(prj: Project, standard: str | None = None, keep: dict | None = N
             prj.notes = [n for n in prj.notes if not n.startswith("external stress results")]
             prj.notes.append(f"external stress results: {len(unmatched)} support tag(s) match nothing in this model ({', '.join(unmatched[:4])}...)")
         prj._stress = (sres, log)
+    from . import pipework
+    prj._stems = pipework.finalize(prj, routes, std)
     report = qc.run_qc(prj, routes, std)
     return std, routes, report
 
