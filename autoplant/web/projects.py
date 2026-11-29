@@ -125,14 +125,15 @@ def create_project(name: str = Form(""), file: UploadFile | None = File(None), e
     pid = st.create_project(name.strip() or fname, u["id"])
     pdir = st.project_dir(pid)
     try:
-        if fname.lower().endswith(".xml"):
-            from ..io_dexpi import load_dexpi
-            src = os.path.join(pdir, "input.xml")
-            open(src, "wb").write(data)
-            prj = load_dexpi(src)
-        else:
-            prj = load_project(json.loads(data))
+        from ..io_any import load_any, UnsupportedInput
+        from ..io_lists import ListImportError
+        try:
+            prj, imp = load_any(fname, data)
+        except (UnsupportedInput, ListImportError) as e:
+            raise ValueError(str(e) + (" | " + " | ".join(e.report["errors"][:5]) if isinstance(e, ListImportError) else ""))
         res = run(prj, os.path.join(pdir, "out"), DEFAULT_OUTPUTS, standard)
+        from ..io_any import save_report
+        save_report(os.path.join(pdir, "out"), imp)
     except Exception as e:
         shutil.rmtree(pdir, ignore_errors=True)
         with st.conn() as c:
@@ -249,6 +250,25 @@ def project_spec_import(pid: int, base_rev: int = Form(...), comment: str = Form
         rev = st.add_revision(pid, u["id"], "spec", comment or ("spec cleared" if clear else f"imported spec {name}"), result,
                               os.path.join(out, "model.json"))
         st.audit(pid, u["id"], "spec", name or "cleared")
+    return {"rev": rev, **result}
+
+
+@router.post("/api/projects/{pid}/lists")
+def project_lists_import(pid: int, base_rev: int = Form(...), comment: str = Form(""), file: UploadFile = File(...), u: dict = Depends(user), st: Store = Depends(store)):
+    """Merge an equipment / line list workbook (.xlsx) into the project (new items are added, existing ones updated, nothing is deleted)."""
+    from ..io_lists import ListImportError
+    need(st, pid, u, "editor")
+    with st.plock(pid):
+        cur = st.project(pid)["current_rev"]
+        if base_rev != cur:
+            raise HTTPException(409, {"message": "someone else changed this project - reload and retry", "current_rev": cur})
+        out = os.path.join(st.project_dir(pid), "out")
+        try:
+            result = editing.import_lists_dir(out, file.filename or "lists.xlsx", file.file.read(), outputs=DEFAULT_OUTPUTS, author=u["username"])
+        except ListImportError as e:
+            raise HTTPException(422, {"message": "the workbook has errors - nothing was imported", "errors": e.report["errors"][:30], "warnings": e.report["warnings"][:30]})
+        rev = st.add_revision(pid, u["id"], "lists", comment or f"imported lists {file.filename}", {k: v for k, v in result.items() if k != "warnings"}, os.path.join(out, "model.json"))
+        st.audit(pid, u["id"], "lists", file.filename or "")
     return {"rev": rev, **result}
 
 

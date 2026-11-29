@@ -18,11 +18,15 @@ def main(argv=None):
     ap.add_argument("--stress-results", default=None, help="CSV of external stress analysis results (see autoplant/stress/external.py)")
     ap.add_argument("--outputs", default=",".join(ALL_OUTPUTS), help="comma list: " + ",".join(ALL_OUTPUTS))
     a = ap.parse_args(argv)
-    if a.input.lower().endswith(".xml"):
-        from .io_dexpi import load_dexpi
-        prj = load_dexpi(a.input)
-    else:
-        prj = load_project(a.input)
+    from .io_any import load_any, UnsupportedInput
+    from .io_lists import ListImportError
+    try:
+        prj, imp = load_any(a.input, open(a.input, "rb").read())
+    except (UnsupportedInput, ListImportError, ValueError) as e:
+        print(f"cannot read {a.input}: {e}")
+        return 2
+    for w in imp.get("warnings", []):
+        print(f"  import: {w}")
     if a.spec:
         from . import spec as specmod
         specs, rep = specmod.load_spec_path(a.spec)
@@ -47,6 +51,8 @@ def main(argv=None):
         from .stress import external
         prj.stress_external = external.parse(a.stress_results, open(a.stress_results, "rb").read())
     res = run(prj, a.out, a.outputs.split(","), a.standard)
+    from .io_any import save_report
+    save_report(a.out, imp)
     print(f"QC {res.status}: {res.qc.errors} errors, {res.qc.warnings} warnings  ({res.seconds:.1f}s)")
     nr = sum(1 for r in res.routes.values() if r.note == "rack")
     print(f"pipe rack: {'active' if res.project.rack.active else 'not used'}, {nr} lines routed via rack")

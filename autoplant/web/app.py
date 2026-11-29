@@ -3,7 +3,7 @@ from __future__ import annotations
 import io, json, os, shutil, tempfile, uuid, zipfile
 from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 from .. import editing
 from . import specapi
@@ -36,6 +36,12 @@ def workspace(job: str):
     return (STATIC / "workspace.html").read_text().replace("__MODE__", "job").replace("__ID__", job)
 
 
+@app.get("/api/lists-template")
+def lists_template():
+    from ..io_lists import template_xlsx
+    return Response(template_xlsx(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": "attachment; filename=autoplant_lists_template.xlsx"})
+
+
 @app.get("/api/options")
 def options():
     return {"standards": {k: {"description": v.description, "validated": v.validated} for k, v in PROFILES.items()},
@@ -60,15 +66,16 @@ def run_job(file: UploadFile | None = File(None), example: str = Form(""), stand
         jid = uuid.uuid4().hex[:12]
         jdir = ROOT / jid
         jdir.mkdir()
-        if name.lower().endswith(".xml"):
-            from ..io_dexpi import load_dexpi
-            src = jdir / "input.xml"
-            src.write_bytes(data)
-            prj = load_dexpi(str(src))
-        else:
-            prj = load_project(json.loads(data))
+        from ..io_any import load_any, UnsupportedInput
+        from ..io_lists import ListImportError
+        try:
+            prj, imp = load_any(name, data)
+        except (UnsupportedInput, ListImportError) as e:
+            raise ValueError(str(e) + (" | " + " | ".join(e.report["errors"][:5]) if isinstance(e, ListImportError) else ""))
         outs = [o for o in outputs.split(",") if o in ALL_OUTPUTS]
         res = run(prj, str(jdir / "out"), outs, standard)
+        from ..io_any import save_report
+        save_report(str(jdir / "out"), imp)
     except HTTPException:
         raise
     except Exception as e:   # surface input problems to the user

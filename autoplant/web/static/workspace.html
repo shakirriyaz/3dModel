@@ -36,7 +36,7 @@ a{color:var(--acc)}
 @media(max-width:900px){#left{width:170px}#right{display:none}}
 </style></head><body>
 <div id="top"><b>AutoPlant</b><span id="proj"></span><span id="badge" class="badge"></span><span id="rev" class="mut"></span><span style="flex:1"></span><span id="who" class="mut"></span><a href="/">Home</a></div>
-<div id="banner"></div><input type="file" id="stressfile" accept=".csv" style="display:none"><input type="file" id="stdfile" accept=".json" style="display:none"><input type="file" id="specfile" accept=".zip,.xlsx,.xlsm,.json" style="display:none">
+<div id="banner"></div><input type="file" id="stressfile" accept=".csv" style="display:none"><input type="file" id="stdfile" accept=".json" style="display:none"><input type="file" id="listsfile" accept=".xlsx,.xlsm" style="display:none"><input type="file" id="specfile" accept=".zip,.xlsx,.xlsm,.json" style="display:none">
 <div id="tabs"></div><div id="ribbon"></div>
 <div id="main">
  <div id="left" class="side"><h3>Model Explorer</h3><input id="filter" placeholder="Filter (tag, line, area)…"><div id="tree"></div></div>
@@ -55,7 +55,7 @@ let tab='Model',btab='Review';
 const TABS={Model:['Iso','Plan','Front','Side','Fit','|','Equipment','Piping','Supports','Rack steel','Nozzles','Grid'],
  Edit:['Undo last edit','Re-route selected','Delete selected line','Add support…','Auto supports (selected line)','Supports CSV','PCF (stress/iso)'],Draw:['Isometrics PDF','Isometric (selected line)','Isometric DXF (selected)','GA drawings PDF','GA drawings DXF','Model DXF','Drawing standard…','Standard template (JSON)'],
  Stress:['Stress colours','Deformed shape','Set conditions…','Auto-fix supports (on/off)','Auto expansion loops (on/off)','Auto springs (on/off)','Seismic g…','Stress code…','Nozzle allowables…','Expansion joint (selected line)…','Water hammer (selected line)…','Remove transients','Response spectrum (on/off)','Spectrum table…','Wind speed…','Hydrotest (on/off)','PSV thrust (on/off)','Auto snubbers (on/off)','Remove loops (selected line)','Import external results…','Stress report','Stress CSV'],
- Spec:['Import spec…','Map class codes…','Spec template (zip)','Export spec (JSON)','Use built-in catalogue'],
+ Spec:['Import lists (.xlsx)…','Lists template (.xlsx)','P&ID review (SVG)','Import spec…','Map class codes…','Spec template (zip)','Export spec (JSON)','Use built-in catalogue'],
  Review:['Add markup','Clash report (HTML)','Clash report (CSV)','Zoom to first issue'],Output:['All files (zip)','IFC','STEP','BOM CSV','QC report']};
 const $=id=>document.getElementById(id);
 const fmt=v=>Array.isArray(v)?v.map(x=>Math.round(x)).join(', '):v;
@@ -109,6 +109,9 @@ function act(a){const f=BASE+'/file/';
  'Isometric DXF (selected)':()=>{if(sel&&sel.t=='line')open(f+'iso_dxf/'+sel.id.replace(/[^A-Za-z0-9_-]/g,'_')+'.dxf');else toast('Select a line first',1)},'IFC':()=>open(f+'plant.ifc'),'STEP':()=>open(f+'plant.step'),'BOM CSV':()=>open(f+'bom.csv'),'QC report':()=>open(f+'qc_report.md'),
  'All files (zip)':()=>open(BASE+'/zip'),
  'Isometric (selected line)':()=>{if(sel&&sel.t=='line')open(f+'iso/'+sel.id+'.svg');else toast('Select a line first',1)},
+ 'Import lists (.xlsx)…':()=>{if(!canEdit()){toast('You have view-only access',1);return}if(MODE!=='project'){toast('List import works in team projects (create a project)',1);return}$('listsfile').click()},
+ 'Lists template (.xlsx)':()=>open('/api/lists-template'),
+ 'P&ID review (SVG)':()=>open(f+'pid_review.svg'),
  'Import spec…':()=>{if(!canEdit()){toast('You have view-only access',1);return}$('specfile').click()},
  'Map class codes…':mapCodes,'Spec template (zip)':()=>open('/api/spec/template'),'Export spec (JSON)':()=>open(BASE+'/spec/export'),
  'Use built-in catalogue':clearSpec,
@@ -121,6 +124,13 @@ function act(a){const f=BASE+'/file/';
  'Zoom to first issue':()=>{const c=CLASH[0];if(c)gotoClash(c)}};(M[a]||(()=>{}))();}
 function tog(k){layers[k]=!layers[k];draw();}
 /* ---------------- piping spec ---------------- */
+async function uploadLists(file){
+ const fd=new FormData();fd.append('file',file);fd.append('base_rev',REV);fd.append('comment','imported lists '+file.name);
+ toast('Importing lists…');const r=await fetch(BASE+'/lists',{method:'POST',body:fd});let j=null;try{j=await r.json()}catch(e){}
+ if(r.status===401){location.href='/?login=1';return}
+ if(r.status===409){toast('Someone else changed this project – reloading',1);await load(true);return}
+ if(!r.ok){const d=j&&j.detail;alert('List import failed – nothing was changed:\n'+(d&&d.errors?d.errors.join('\n'):String(d||'error')));return}
+ toast(`Lists imported · +${j.added_equipment} equipment, +${j.added_lines} lines, ${j.updated_lines} line(s) updated · QC ${j.status} (${j.errors} err)`,j.errors>0);await load(true);}
 async function uploadSpec(file){
  const fd=new FormData();fd.append('file',file);if(MODE==='project'){fd.append('base_rev',REV);fd.append('comment','imported spec '+file.name);}
  toast('Importing spec…');const r=await fetch(BASE+'/spec',{method:'POST',body:fd});let j=null;try{j=await r.json()}catch(e){}
@@ -281,6 +291,7 @@ cv.onwheel=e=>{e.preventDefault();zoom*=e.deltaY<0?1.1:0.9;draw();};addEventList
 $('stdfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const fd=new FormData();fd.append('file',f);if(MODE==='project')fd.append('base_rev',REV);
  toast('Applying drawing standard…');const r=await fetch(BASE+'/drawing-standard',{method:'POST',body:fd});let j=null;try{j=await r.json()}catch(x){}
  if(!r.ok){toast('Drawing standard rejected: '+(typeof j.detail==='string'?j.detail:JSON.stringify(j.detail)),1);return}toast('Drawing standard applied – drawings regenerated');await load(true);};
+$('listsfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)uploadLists(f);};
 $('specfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)uploadSpec(f);};
 /* ---------------- live updates (project mode) ---------------- */
 setInterval(async()=>{if(MODE!=='project'||!D)return;const r=await fetch(BASE+'/head');if(!r.ok)return;const j=await r.json();

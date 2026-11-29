@@ -465,6 +465,63 @@ def import_spec_dir(out_dir: str, name: str, data: bytes | None, outputs=None, a
     return out
 
 
+def import_lists_dir(out_dir: str, name: str, data: bytes, outputs=None, author: str = "") -> dict:
+    """Merge an equipment / line list workbook into the project: new equipment and lines are added, existing ones (same tag / line number) are updated
+    with the values the workbook gives. Lines whose size, class, valves, insulation or end points change are re-routed. Nothing is deleted."""
+    from . import io_lists
+    new, rep = io_lists.read_workbook(data)
+    stats = {"added_equipment": 0, "updated_equipment": 0, "added_lines": 0, "updated_lines": 0}
+
+    def mutate(prj):
+        dirty = set()
+        eq = {e.id: e for e in prj.equipment}
+        for ne in new.equipment:
+            e = eq.get(ne.id)
+            if e is None:
+                prj.equipment.append(ne)
+                stats["added_equipment"] += 1
+                continue
+            changed = False
+            for attr in ("kind", "size", "elevation", "position", "area"):
+                v = getattr(ne, attr)
+                if v is not None and v != getattr(e, attr) and not (attr == "kind" and v == "generic"):
+                    setattr(e, attr, v)
+                    changed = True
+            have = {n.id: n for n in e.nozzles}
+            for nz in ne.nozzles:
+                if nz.id not in have:
+                    e.nozzles.append(nz)
+                    changed = True
+                elif (nz.direction, nz.offset) != (have[nz.id].direction, have[nz.id].offset) and (nz.direction or nz.offset):
+                    have[nz.id].direction, have[nz.id].offset = nz.direction or have[nz.id].direction, nz.offset or have[nz.id].offset
+                    changed = True
+            if changed:
+                stats["updated_equipment"] += 1
+                dirty |= _lines_of(prj, e.id)
+        by = {l.id: l for l in prj.lines}
+        for nl in new.lines:
+            l = by.get(nl.id)
+            if l is None:
+                prj.lines.append(nl)
+                dirty.add(nl.id)
+                stats["added_lines"] += 1
+                continue
+            geo = (l.nps, l.spec, tuple(l.valves), l.insulation_mm, l.from_, l.to)
+            for attr in ("nps", "spec", "service", "valves", "design_temp_c", "design_pressure_bar", "flow_m3h", "insulation_mm", "slope_pct", "corrosion_mm"):
+                v = getattr(nl, attr)
+                if v not in (None, "", []):
+                    setattr(l, attr, v)
+            if (nl.from_, nl.to) != (l.from_, l.to) and not (nl.from_.split(".")[0] == l.from_.split(".")[0] and nl.to.split(".")[0] == l.to.split(".")[0]):
+                l.from_, l.to = nl.from_, nl.to
+            if geo != (l.nps, l.spec, tuple(l.valves), l.insulation_mm, l.from_, l.to):
+                dirty.add(l.id)
+            stats["updated_lines"] += 1
+        return _descendants(prj, dirty)
+
+    out = _run_edit(out_dir, mutate, {"ops": [{"op": "import_lists", "file": name}]}, outputs, author)
+    return {**out, **stats, "warnings": rep["warnings"]}
+
+
 def import_stress_results_dir(out_dir: str, name: str, data: bytes | None, outputs=None, author: str = "") -> dict:
     """Attach (or clear, data=None) results of an external stress analysis; supports get the external loads, line ratios become QC gates."""
     from .stress import external

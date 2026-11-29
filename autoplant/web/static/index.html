@@ -16,7 +16,7 @@ td,th{border-bottom:1px solid var(--bd);padding:5px 6px;text-align:left}a{color:
 <h1>AutoPlant</h1><p class="s">Give inputs, pick outputs. Layout, routing and QC run automatically.</p>
 <div id="team" class="card"><h2 style="margin-top:0">Team projects</h2><div id="teambody">Loading…</div></div>
 <form id="f" class="card"><div class="warn" style="margin-bottom:6px"><b>Quick run</b> – one-off, not saved to the team database.</div>
-<label>Input file (project .json or DEXPI .xml)</label><input type="file" id="file" accept=".json,.xml">
+<label>Input file (.json project, DEXPI .xml, .xlsx equipment+line lists, vector P&ID .pdf / .dxf)</label><input type="file" id="file" accept=".json,.xml,.xlsx,.pdf,.dxf">
 <label>…or built-in example</label><select id="ex"><option value="">(none)</option></select>
 <label>Design standard profile</label><select id="std"></select><div class="warn" id="stdw"></div>
 <label>Outputs</label><div class="checks" id="outs"></div>
@@ -38,7 +38,7 @@ async function team(msg){
  const u=me.j,pr=(await J('/api/projects')).j;
  T.innerHTML=`<div class="warn">Signed in as <b>${u.username}</b> (${u.role}) · <a href="#" id="lo">log out</a></div>
   ${pr.length?`<table><tr><th>Project</th><th>Owner</th><th>Rev</th><th></th></tr>${pr.map(p=>`<tr><td><a href="/workspace/p/${p.id}"><b>${p.name}</b></a></td><td>${p.owner}</td><td>${p.current_rev}</td><td><a href="#" data-m="${p.id}">add member</a></td></tr>`).join('')}</table>`:'<p class="warn">No projects yet.</p>'}
-  ${u.role!=='viewer'?`<h3>New project</h3><label>Name</label><input id="pn" placeholder="optional"><label>Input file (.json / DEXPI .xml)</label><input type="file" id="pf" accept=".json,.xml"><label>…or example</label><select id="pe"><option value="">(none)</option>${(OPTS.examples||[]).map(x=>`<option>${x}</option>`).join('')}</select>
+  ${u.role!=='viewer'?`<h3>New project</h3><label>Name</label><input id="pn" placeholder="optional"><label>Input file (.json / DEXPI .xml / .xlsx lists / vector P&ID .pdf .dxf)</label><input type="file" id="pf" accept=".json,.xml,.xlsx,.pdf,.dxf"><label>…or example</label><select id="pe"><option value="">(none)</option>${(OPTS.examples||[]).map(x=>`<option>${x}</option>`).join('')}</select>
    <label>Standard profile</label><select id="ps">${Object.keys(OPTS.standards).map(k=>`<option>${k}</option>`).join('')}</select><button id="pc">Create project</button><span id="pm" class="warn"></span>`:''}
   ${u.role==='admin'?`<h3>Add user (admin)</h3><div style="display:flex;gap:6px;flex-wrap:wrap"><input id="nu" placeholder="username" style="width:140px"><input id="np" type="password" placeholder="password (8+)" style="width:140px"><select id="nr" style="width:110px"><option>editor</option><option>viewer</option><option>admin</option></select><button id="na" style="margin:0">Add</button><span id="nm" class="warn"></span></div>`:''}`;
  $('lo').onclick=async e=>{e.preventDefault();await post('/api/auth/logout',{});team();};
