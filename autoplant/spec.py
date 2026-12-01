@@ -543,6 +543,13 @@ def load_spec(name: str, data: bytes) -> tuple[dict[str, PipeSpec], ImportReport
     """Import from the uploaded file's bytes; format chosen by extension."""
     ext = os.path.splitext(name.lower())[1]
     try:
+        if ext in (".pspx", ".pspc"):
+            from .io_plant3d import load_plant3d_specs
+            return load_plant3d_specs({name: data}, name)
+        if ext == ".zip" and _zip_has_plant3d(data):
+            from .io_plant3d import load_plant3d_specs
+            z = zipfile.ZipFile(io.BytesIO(data))
+            return load_plant3d_specs({n: z.read(n) for n in z.namelist() if n.lower().endswith((".pspx", ".pspc"))}, name)
         if ext == ".zip":
             tables = _tables_from_zip(data)
         elif ext in (".xlsx", ".xlsm"):
@@ -556,7 +563,17 @@ def load_spec(name: str, data: bytes) -> tuple[dict[str, PipeSpec], ImportReport
     return build_specs(tables, name)
 
 
+def _zip_has_plant3d(data: bytes) -> bool:
+    try:
+        return any(n.lower().endswith((".pspx", ".pspc")) for n in zipfile.ZipFile(io.BytesIO(data)).namelist())
+    except zipfile.BadZipFile:
+        return False
+
+
 def load_spec_path(path: str) -> tuple[dict[str, PipeSpec], ImportReport]:
+    if os.path.isdir(path) and any(f.lower().endswith((".pspx", ".pspc")) for f in os.listdir(path)):
+        from .io_plant3d import load_plant3d_specs
+        return load_plant3d_specs({f: open(os.path.join(path, f), "rb").read() for f in os.listdir(path) if f.lower().endswith((".pspx", ".pspc"))}, os.path.basename(path.rstrip("/")))
     if os.path.isdir(path):
         return build_specs(_tables_from_dir(path), os.path.basename(path.rstrip("/")))
     return load_spec(os.path.basename(path), open(path, "rb").read())

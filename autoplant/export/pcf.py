@@ -31,8 +31,16 @@ def line_pcf(prj: Project, ln, rt: Route) -> str:
 
     def block(s0, text):
         comps.append((s0, text))
+    FL = 150.0                                                  # the flange occupies the first / last 150 mm of the run: the pipe pieces start behind it
+    has_start = any(c[0] == "flange" and c[4].get("end") == "start" for c in fab["comps"])
+    has_end = any(c[0] == "flange" and c[4].get("end") == "end" for c in fab["comps"])
     for p in fab["pieces"]:
-        block(p["s0"], ["PIPE", f"    END-POINT {_p(p['p0'])} {bore}", f"    END-POINT {_p(p['p1'])} {bore}",
+        p0, p1 = p["p0"], p["p1"]
+        if has_start and p["s0"] <= 1e-6 and p["s1"] - p["s0"] > FL + 1.0:
+            p0 = at(p["s0"] + FL)
+        if has_end and abs(p["s1"] - fab["length"]) <= 1e-6 and p["s1"] - p["s0"] > FL + 1.0:
+            p1 = at(p["s1"] - FL)
+        block(p["s0"], ["PIPE", f"    END-POINT {_p(p0)} {bore}", f"    END-POINT {_p(p1)} {bore}",
                         f"    ITEM-DESCRIPTION Pipe {ln.nps:g}in", f"    FABRICATION-ITEM"])
     for kind, sc, s0, s1, extra in fab["comps"]:
         if kind == "elbow":
