@@ -147,6 +147,23 @@ def test_imported_plant3d_class_drives_a_model():
     assert not [i for i in rep.items if i.check in ("valve_not_in_spec", "size_not_in_spec") and i.severity == "error"]
 
 
+def test_specs_without_valves_wall_data_or_elbow_radius_still_import():
+    path = tempfile.mktemp(suffix=".pspc")
+    open(path, "wb").write(PSPC)
+    c = sqlite3.connect(path)
+    c.execute("drop table Valve")                                                       # grooved / plastic classes have no valve table
+    c.execute("update Elbow set CurveRadius = NULL")                                    # ... and no elbow radius
+    c.execute("update EngineeringItems set Schedule = NULL, WallThickness = 0 where PartFamilyLongDesc like 'PIPE%'")          # DIN / plastic: outside diameter only
+    c.commit(), c.close()
+    data = open(path, "rb").read()
+    os.remove(path)
+    spec, issues = p3.build_spec("DIN10", None, data)
+    assert spec is not None and spec.valves == [] and not [f for f in spec.fittings if f.kind.startswith("elbow")]
+    msgs = [i.message for i in issues]
+    assert any("has no valves" in m for m in msgs) and sum("wall thickness / schedule" in m for m in msgs) == 1               # one warning per class, not one per size
+    assert {r.wall for r in spec.pipe} <= {5.49, 7.11, 3.91}                                                                  # the Sch 40 fallback is flagged, not silent
+
+
 @pytest.mark.skipif(not os.environ.get("PLANT3D_SPEC_DIR"), reason="set PLANT3D_SPEC_DIR to the Plant 3D Spec_Sheets folder to run")
 def test_real_sample_project_specs():
     specs, rep = sp.load_spec_path(os.environ["PLANT3D_SPEC_DIR"])
@@ -155,6 +172,9 @@ def test_real_sample_project_specs():
     assert cs600.rating == "600#" and {r.nps for r in cs600.pipe} >= {0.5, 4.0, 24.0}
     e4 = next(f for f in cs600.fittings if f.kind == "elbow90" and f.nps == 4.0)
     assert e4.takeoff == pytest.approx(6.0 * 25.4)                                     # 4 in long-radius elbow, centre to end 6 in
+    if specs["CS300"].valves and rep.classes["CS300"]["complete"]:                     # with CS300.pspc present: ASME B16.10 class 300 gate valve NPS 4 = 12 in face to face
+        g = next(v for v in specs["CS300"].valves if v.type == "gate" and v.nps == 4.0)
+        assert g.ftf == pytest.approx(12.0 * 25.4) and g.rating == "300#"
 
 
 # ------------------------------------------------------------------ PCF

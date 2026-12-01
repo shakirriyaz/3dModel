@@ -76,10 +76,11 @@ def read_pspc(data: bytes) -> dict:
         try:
             q = lambda t, extra: [dict(r) for r in c.execute(f'select e.*, {extra} from "{t}" x join EngineeringItems e on e.PnPID = x.PnPID')]
             tables = {r[0] for r in c.execute("select name from sqlite_master where type='table'")}
-            need = {"EngineeringItems", "Pipe", "Elbow", "Valve"}
+            need = {"EngineeringItems", "Pipe"}
             if not need <= tables:
                 raise ValueError("not a Plant 3D compiled spec (.pspc): missing " + ", ".join(sorted(need - tables)))
-            out = {"pipe": q("Pipe", "x.Length as _x"), "elbow": q("Elbow", "x.PathAngle as _angle, x.CurveRadius as _radius"), "valve": q("Valve", "x.Length as _len, x.ValveBodyType as _body"),
+            out = {"pipe": q("Pipe", "x.Length as _x"), "elbow": q("Elbow", "x.PathAngle as _angle, x.CurveRadius as _radius") if "Elbow" in tables else [],
+                   "valve": q("Valve", "x.Length as _len, x.ValveBodyType as _body") if "Valve" in tables else [],
                    "reducer": q("Reducer", "x.Length as _len") if "Reducer" in tables else [], "flange": q("Flange", "x.PnPID as _id") if "Flange" in tables else [],
                    "tee": q("Tee", "x.PnPID as _id") if "Tee" in tables else [], "olet": q("Olet", "x.PartSubType as _sub") if "Olet" in tables else [],
                    "gasket": q("Gasket", "x.PnPID as _id") if "Gasket" in tables else []}
@@ -101,6 +102,7 @@ def build_spec(code: str, pspx: bytes | None, pspc: bytes | None) -> tuple[PipeS
     flanges: dict[float, FlangeRow] = {}
     rating_votes: collections.Counter = collections.Counter()
     material = ""
+    unknown_wall: list = []
     if p is not None:
         for r in p["pipe"]:
             nps = _nps(r["NominalDiameter"], r["NominalUnit"])
@@ -110,12 +112,12 @@ def build_spec(code: str, pspx: bytes | None, pspc: bytes | None) -> tuple[PipeS
             wall = _mm(r["WallThickness"], r["LengthUnit"]) if r.get("WallThickness") else _wall_for(nps, r.get("Schedule"))
             if wall is None:
                 wall = catalog.wall(nps)
-                warn("pipe", f"{code} NPS {nps:g}: schedule {r.get('Schedule')!r} not in the wall table - Sch 40 wall assumed")
+                unknown_wall.append(nps)
             pipe_rows.setdefault(nps, PipeRow(nps=nps, od=round(od, 2), wall=round(wall, 2), schedule=str(r.get("Schedule") or ""), code=r.get("ItemCode") or "", description=r.get("PartFamilyLongDesc") or ""))
             material = material or (r["PartFamilyLongDesc"] or "")
         for r in p["elbow"]:
             nps = _nps(r["NominalDiameter"], r["NominalUnit"])
-            if nps is None or r["_angle"] is None:
+            if nps is None or r["_angle"] is None or not r["_radius"]:
                 continue
             kind = "elbow90" if abs(r["_angle"] - 90) < 1 else ("elbow45" if abs(r["_angle"] - 45) < 1 else None)
             if kind:
@@ -151,6 +153,10 @@ def build_spec(code: str, pspx: bytes | None, pspc: bytes | None) -> tuple[PipeS
             flanges.setdefault(nps, FlangeRow(nps=nps, type=typ, rating=(f"{r['PressureClass']}#" if r.get("PressureClass") else ""), code=r.get("ItemCode") or "", description=r.get("PartFamilyLongDesc") or ""))
             if r.get("PressureClass"):
                 rating_votes[str(r["PressureClass"])] += 1
+    if unknown_wall:
+        warn("pipe", f"{code}: the wall thickness / schedule of {len(set(unknown_wall))} size(s) is not stored in the spec (metric DIN / plastic / grooved classes give only the outside diameter) - Sch 40 wall assumed, do not rely on it")
+    if p is not None and not p["valve"]:
+        warn("valves", f"{code}: the spec has no valves")
     if x is not None and p is None:
         warn("spec", f"{code}: only the .pspx was given - pipe schedules and valves come from the part-family names, every dimension is generic (add {code}.pspc for the real ones)")
         for typ, sizes in x["families"].items():
@@ -231,7 +237,7 @@ def load_plant3d_specs(files: dict[str, bytes], source: str = "plant3d") -> tupl
             continue
         try:
             spec, iss = build_spec(stem, stems[stem].get(".pspx"), stems[stem].get(".pspc"))
-        except (ValueError, zipfile.BadZipFile, sqlite3.Error, ET.ParseError) as e:
+        except (ValueError, TypeError, KeyError, zipfile.BadZipFile, sqlite3.Error, ET.ParseError) as e:
             issues.append(Issue(severity="error", table="file", message=f"{stem}: {e}"))
             continue
         issues += iss
