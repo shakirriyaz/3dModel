@@ -46,7 +46,7 @@ def read_dcf(path: str) -> dict:
     for s in adj:
         if s in seen or cls.get(s) not in PIPING:
             continue
-        stack, comp, ends = [s], [], set()
+        stack, comp, ends, touch = [s], [], set(), []
         seen.add(s)
         while stack:
             x = stack.pop()
@@ -54,6 +54,9 @@ def read_dcf(path: str) -> dict:
             for y in adj[x]:
                 if cls.get(y) in EQUIP:
                     ends.add(y)
+                    for w in adj[x]:
+                        if w != y and cls.get(w) in PIPING and cls.get(w) != "P3dConnector" and pos(w):
+                            touch.append((y, pos(w)))
                 elif y not in seen and cls.get(y) in PIPING:
                     seen.add(y)
                     stack.append(y)
@@ -61,7 +64,7 @@ def read_dcf(path: str) -> dict:
         cnt = collections.Counter(cls[i] for i in comp if cls[i] in FITTING)
         pts = [pos(i) for i in comp if cls[i] == "Pipe" and pos(i)]
         networks.append({"components": len(comp), "ends": sorted(equipment[e]["tag"] for e in ends if e in equipment), "pipe_length_mm": round(sum(plen.values()) * IN, 1),
-                         "pipes": len(plen), "fittings": dict(cnt), "nps": sorted({ei[i][3] for i in comp if i in ei and ei[i][3]}),
+                         "pipes": len(plen), "touch": [(equipment[e]["tag"], p) for e, p in touch if e in equipment], "fittings": dict(cnt), "nps": sorted({ei[i][3] for i in comp if i in ei and ei[i][3]}),
                          "specs": sorted({ei[i][5] for i in comp if i in ei and ei[i][5]}), "bbox": [min(p[k] for p in pts) for k in range(3)] + [max(p[k] for p in pts) for k in range(3)] if pts else None})
     networks.sort(key=lambda n: -n["components"])
     return {"equipment": sorted(equipment.values(), key=lambda e: e["tag"]), "networks": networks}
