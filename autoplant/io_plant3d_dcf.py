@@ -67,4 +67,39 @@ def read_dcf(path: str) -> dict:
                          "pipes": len(plen), "touch": [(equipment[e]["tag"], p) for e, p in touch if e in equipment], "fittings": dict(cnt), "nps": sorted({ei[i][3] for i in comp if i in ei and ei[i][3]}),
                          "specs": sorted({ei[i][5] for i in comp if i in ei and ei[i][5]}), "bbox": [min(p[k] for p in pts) for k in range(3)] + [max(p[k] for p in pts) for k in range(3)] if pts else None})
     networks.sort(key=lambda n: -n["components"])
-    return {"equipment": sorted(equipment.values(), key=lambda e: e["tag"]), "networks": networks}
+    return {"equipment": sorted(equipment.values(), key=lambda e: e["tag"]), "networks": networks, "lines": _lines(q, cls, ei, pos, adj, equipment)}
+
+
+def _lines(q, cls, ei, pos, adj, equipment) -> list:
+    """Per line number (the tag stored on each component), per drawing: what was actually built."""
+    dwg_name = dict(q("select rowid,\"Dwg Name\" from PnPDrawings"))
+    dw = dict(q("select RowId,DwgId from PnPDataLinks"))
+    tag = dict(q("select PnPID,LineNumberTag from PipeRunComponent"))
+    plen = dict(q("select PnPID,Length from Pipe"))
+    groups = collections.defaultdict(list)
+    for i, t in tag.items():
+        if t not in (None, "", "?") and cls.get(i) in PIPING and cls[i] not in ("P3dConnector", "Support", "Gasket"):
+            groups[(dwg_name.get(dw.get(i), "?"), t)].append(i)
+    out = []
+    for (d, t), ps in groups.items():
+        S = set(ps)
+        ends, taps = [], set()
+        for p in ps:
+            for cn in adj[p]:
+                if cls.get(cn) != "P3dConnector":
+                    continue
+                for o in adj[cn]:
+                    if o == p:
+                        continue
+                    if cls.get(o) in EQUIP and o in equipment:
+                        ends.append((equipment[o]["tag"], pos(p)))
+                    elif o not in S and tag.get(o) not in (None, "", "?") and cls.get(o) in PIPING:
+                        taps.add(tag[o])
+        pipes = [i for i in ps if cls[i] == "Pipe"]
+        cnt = collections.Counter(cls[i] for i in ps if cls[i] in FITTING)
+        sizes = collections.Counter(ei[i][3] for i in pipes if i in ei and ei[i][3])
+        specs = collections.Counter(ei[i][5] for i in ps if i in ei and ei[i][5])
+        out.append({"drawing": d, "tag": t, "pipe_length_mm": round(sum((plen.get(i) or 0.0) for i in pipes) * IN, 1), "pipes": len(pipes), "fittings": dict(cnt),
+                    "nps": sizes.most_common(1)[0][0] if sizes else None, "sizes": sorted(sizes), "spec": specs.most_common(1)[0][0] if specs else None,
+                    "ends": ends, "taps": sorted(taps)})
+    return sorted(out, key=lambda x: (x["drawing"], x["tag"]))
