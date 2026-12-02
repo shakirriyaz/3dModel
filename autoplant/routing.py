@@ -323,6 +323,10 @@ class Router:
         infl = rb + rp + s.pipe_gap + p * 0.5
         L1 = math.ceil((infl + p) / p) * p
         start_end = self.stubs[ln.id][0]
+        # other branches already tapped into this header: keep the taps apart (two tees at one point make the pipes intersect)
+        taken = [pts[o.id][-1] for o in self.prj.lines if o.branch_of == ln.branch_of and o.id != ln.id and pts.get(o.id)]
+        keep = 2 * (rp + rb) + 2 * s.pipe_gap + 2 * s.weld_gap
+        cands = [c for c in cands if all(math.dist(c[0], t_) >= keep for t_ in taken)] or cands
         tries = 0
         for pos, dn, dv in cands:
             if tries >= (1 if soft else self.TAP_TRIES):

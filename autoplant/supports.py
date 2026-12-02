@@ -420,7 +420,7 @@ def generate(prj: Project, routes: dict[str, Route], std: Profile, only: set | N
                                 break
                         if best is not None:
                             break
-                p = best if best is not None else place(target)
+                p = best if best is not None else place(target, window=(lo + 300, hi - 300))          # a forced spot inside the gap beats a clean one far outside it
             if p is None or not (lo + 100 < p < hi - 100) or any(abs(p - x) < 300 for x in S):
                 stuck.add((lo, hi))                                   # cannot be split (no legal spot): QC will report it
                 continue
