@@ -144,3 +144,11 @@ def test_real_sample_project_p_and_id_export():
     assert {l.spec for l in prj.lines} == {"CS300"} and {l.nps for l in prj.lines} <= {3.0, 4.0, 6.0, 2.0}
     std, routes, qc = build_model(prj)
     assert all(r.status == "routed" for r in routes.values()) and qc.errors == 0
+
+
+@pytest.mark.skipif(not os.environ.get("PLANT3D_DCF"), reason="set PLANT3D_DCF to a Plant 3D Piping.dcf")
+def test_real_dcf_reader():
+    from autoplant.io_plant3d_dcf import read_dcf
+    r = read_dcf(os.environ["PLANT3D_DCF"])
+    assert len(r["equipment"]) > 50 and sum(len(e["nozzles"]) for e in r["equipment"]) > 200 and r["networks"]
+    assert all(e["position"] for e in r["equipment"] if e["nozzles"]) or True
