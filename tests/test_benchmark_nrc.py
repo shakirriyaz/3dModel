@@ -77,3 +77,76 @@ def test_hovgaard_frequencies_match_the_published_benchmark():
     print("flexibility factor", round(kb, 3), "\nmodel    ", [round(x, 2) for x in f], "\nbenchmark", REF_HZ, "\nerror %  ", [round(e, 1) for e in err])
     assert max(abs(e) for e in err) < 5.0          # published 3D beam codes agree within a few percent on this problem
     assert abs(err[0]) < 2.5
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Problem 2, the "coffee table": four 98 inch legs under a rectangular pipe frame, 2.375" x 0.154" pipe, E = 27.9e6 psi, no bends, eighteen
+# straight elements, fourteen lumped masses (the report's own EPIPE solution gives the five frequencies below).
+COFFEE = {1: (0, -30, 0), 2: (27.25, -30, 0), 3: (27.25, -30, 17.25), 4: (0, -30, 17.25), 5: (0, 18.625, 17.25), 6: (0, 18.625, 8.625), 7: (0, 18.625, 0),
+          8: (8.625, 18.625, 0), 9: (18.625, 18.625, 0), 10: (27.25, 18.625, 0), 11: (27.25, 18.625, 8.625), 12: (27.25, 18.625, 17.25),
+          13: (18.625, 18.625, 17.25), 14: (8.625, 18.625, 17.25), 15: (0, -80, 0), 16: (27.25, -80, 0), 17: (27.25, -80, 17.25), 18: (0, -80, 17.25)}
+COFFEE_ELEMS = [(15, 1), (1, 7), (7, 6), (6, 5), (5, 4), (4, 18), (16, 2), (2, 10), (10, 11), (11, 12), (12, 3), (3, 17), (12, 13), (13, 14), (14, 5), (7, 8), (8, 9), (9, 10)]
+COFFEE_MASS = {**{n: .04470 for n in (1, 2, 3, 4)}, **{n: .04327 for n in (5, 7, 10, 12)}, **{n: .00894 for n in (6, 8, 9, 11, 13, 14)}}
+COFFEE_REF_HZ = [8.712, 8.806, 17.51, 40.37, 41.63]
+
+
+def build_coffee_table():
+    ids = sorted(COFFEE)
+    pos = {n: i for i, n in enumerate(ids)}
+    nodes = [(COFFEE[n][0] * IN, -COFFEE[n][2] * IN, COFFEE[n][1] * IN) for n in ids]
+    od, t = 2.375 * IN, 0.154 * IN
+    A = math.pi / 4 * (od ** 2 - (od - 2 * t) ** 2)
+    I = math.pi / 64 * (od ** 4 - (od - 2 * t) ** 4)
+    elems = [S.Elem(pos[a], pos[b], 27.9e6 * PSI, A, I, 0.3, 1.0, 0.0) for a, b in COFFEE_ELEMS]
+    loads = {pos[n]: np.array([0, 0, -m * M_LB_S2_IN_T * modal.G_MM, 0, 0, 0]) for n, m in COFFEE_MASS.items()}
+    return S.Frame(nodes, elems, [S.Restraint(pos[n]) for n in (15, 16, 17, 18)], loads)
+
+
+def test_coffee_table_frequencies_match_the_published_benchmark():
+    mm = modal.ModalModel(build_coffee_table(), cutoff_hz=400.0, max_modes=10)
+    f = list(mm.f_hz[:5])
+    err = [100 * (a - b) / b for a, b in zip(f, COFFEE_REF_HZ)]
+    print("\nmodel    ", [round(float(x), 3) for x in f], "\nbenchmark", COFFEE_REF_HZ, "\nerror %  ", [round(float(e), 2) for e in err])
+    assert max(abs(e) for e in err) < 2.0
+
+
+# Spectrum of Figure 2.2 (period s, acceleration in/s2), applied with weights X 1.0, Y (vertical) 0.6667, Z 1.0.  Only the displacements of the
+# report's solution 2a ("TOTAL", grand total of the three directions) are compared; modes of one direction are combined by SRSS here (in this
+# problem a single mode dominates each direction, so the report's grouping method gives the same).
+COFFEE_SPECTRUM = [(.1698e-1, 145.0), (.2860e-1, 380.0), (.5800e-1, 775.0), (.7100e-1, 775.0), (.9100e-1, 440.0), (.1140, 1188.0), (.1410, 1188.0),
+                   (.1720, 700.0), (.2000, 871.0), (.2500, 871.0), (.3230, 400.0)]
+
+
+def _coffee_spec():
+    pts = sorted((1.0 / T, a / 386.0886) for T, a in COFFEE_SPECTRUM)           # (Hz, g)
+    return modal.spectrum_fn(pts)
+
+
+def test_coffee_table_participation_factors_match_the_report():
+    fr = build_coffee_table()
+    mm = modal.ModalModel(fr, cutoff_hz=400.0, max_modes=10)
+    unit = math.sqrt(M_LB_S2_IN_T)                                                 # tonne^0.5 -> (lb s2/in)^0.5
+    gam = lambda d: np.abs(((mm.Phi * mm.mass[:, None]).T @ np.eye(mm.nd)[d::6].sum(axis=0))) / unit
+    gx, gy, gz = gam(0), gam(1), gam(2)                                             # model x = report X, model y = report Z, model z = report Y (vertical)
+    assert gx[0] == pytest.approx(.6066, rel=0.01) and gy[1] == pytest.approx(.6074, rel=0.01)
+    assert gz[3] == pytest.approx(.00872, rel=0.03) and gz[4] == pytest.approx(.002450, rel=0.03)
+
+
+def test_coffee_table_response_spectrum_displacements_match_solution_2a():
+    fr = build_coffee_table()
+    mm = modal.ModalModel(fr, cutoff_hz=400.0, max_modes=10)
+    spec = _coffee_spec()
+    nd = mm.nd
+    tot = np.zeros(nd)
+    for d, scale in ((0, 1.0), (1, 1.0), (2, 0.6667)):
+        r = np.zeros(nd)
+        r[d::6] = 1.0
+        gamma = (mm.Phi * mm.mass[:, None]).T @ r
+        u = np.array([mm.Phi[:, i] * gamma[i] * spec(mm.f_hz[i]) * scale * modal.G_MM / mm.w[i] ** 2 for i in range(mm.nm)])
+        tot += (u ** 2).sum(axis=0)
+    tot = np.sqrt(tot) / IN
+    ids = sorted(COFFEE)
+    at = lambda node, dof: tot[6 * ids.index(node) + dof]
+    print("\ntop X", round(at(5, 0), 4), "(report .46184)  top Z", round(at(5, 1), 4), "(.44623)  leg X", round(at(1, 0), 4), "(.23025)  leg Z", round(at(1, 1), 4), "(.22512)")
+    assert at(5, 0) == pytest.approx(.461837, rel=0.04) and at(5, 1) == pytest.approx(.446230, rel=0.04)
+    assert at(1, 0) == pytest.approx(.230252, rel=0.04) and at(1, 1) == pytest.approx(.225121, rel=0.04)
