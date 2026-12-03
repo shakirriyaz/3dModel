@@ -222,3 +222,34 @@ def test_problem3_frequencies_match_the_published_benchmark():
     err = [100 * (a - b) / b for a, b in zip(f, P3_REF_HZ)]
     print("\nflexibility factor", round(kb, 3), "\nmodel    ", [round(x, 2) for x in f], "\nbenchmark", P3_REF_HZ, "\nerror %  ", [round(e, 1) for e in err])
     assert max(abs(e) for e in err) < 2.5 and abs(err[0]) < 1.0
+
+
+# Printed eigenvectors (report pages "MODAL ANALYSIS", normalised to a unit mass matrix, in inch / sqrt(lb s2/in)), translations X, Y, Z at nodes 4, 8, 13.
+P3_EIGENVECTORS = {
+    1: {4: (-2.50960e-2, -2.89950e-2, -1.24017e-2), 8: (2.04463e-2, -5.95168e-1, 1.27490e-2), 13: (-3.17135e-2, -5.45620e-1, 2.11523e-2)},
+    2: {4: (.152903, -.0330046, -.582740), 8: (.0935723, -.347602, .262320), 13: (.323489, .0379783, .320739)},
+    3: {4: (.240552, -.0306954, -.266687), 8: (.220682, -.232807, .116002), 13: (-.534183, .0484124, .194446)},
+    4: {4: (.223781, .0776455, -.346277), 8: (.0466849, 1.19416, .108980), 13: (-.0221967, -.0114936, .133092)},
+    5: {4: (-.128679, -.00863997, -.994546), 8: (-.108934, -.104188, .0562029), 13: (-.0195165, -.214707, .00655231)},
+    6: {4: (.289406, .00284709, .683694), 8: (.187985, .145042, .137384), 13: (.0136040, -.425290, .237698)},
+}
+
+
+def test_problem3_mode_shapes_match_the_printed_eigenvectors():
+    """Mode-by-mode shape check against the report's own eigenvector pages (modal assurance criterion on the nine printed translations, sign-free).
+    The report's separate participation-factor table disagrees with these pages for modes 1-2 (its mode-1 eigenvector is vertical, its mode-1
+    participation horizontal), so the eigenvector pages are the reference."""
+    fr, _ = build_problem3(8)
+    mm = modal.ModalModel(fr, cutoff_hz=400.0, max_modes=14)
+    ids = list(P3)
+    unit = math.sqrt(M_LB_S2_IN_T)                                      # model mm / sqrt(tonne) -> report in / sqrt(lb s2/in)
+    for k, ref in P3_EIGENVECTORS.items():
+        a, b = [], []
+        for n, v in ref.items():
+            i = ids.index(n)
+            p = mm.Phi[6 * i:6 * i + 3, k - 1] * unit
+            a += [p[0], p[2], -p[1]]                                     # report X, Y (up), Z
+            b += list(v)
+        a, b = np.array(a), np.array(b)
+        mac = (a @ b) ** 2 / ((a @ a) * (b @ b))
+        assert mac > 0.97 and 0.8 < np.linalg.norm(a) / np.linalg.norm(b) < 1.2, (k, mac, np.linalg.norm(a) / np.linalg.norm(b))
