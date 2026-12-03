@@ -19,6 +19,7 @@ class Elem:
     eps_th: float = 0.0      # free thermal strain (alpha * dT)
     w_x: float = 0.0         # distributed horizontal load (inertia / seismic), N/mm, global +X
     w_y: float = 0.0         # same, global +Y
+    shear: float = 0.0       # shear area factor kappa (A_s = kappa*A, thin tube ~0.5); 0 = no shear deformation (Euler-Bernoulli)
 
     @property
     def J(self):
@@ -58,7 +59,12 @@ class Result:
     iterations: int = 1
 
 
-def local_k(E, G, A, I, J, L):
+def shear_phi(el, L):
+    """Timoshenko shear parameter 12 E I / (kappa G A L^2) of an element (0 when shear deformation is not requested)."""
+    return 12.0 * el.E * (el.I / el.kflex) / (el.shear * el.G * el.A * L * L) if el.shear > 0 else 0.0
+
+
+def local_k(E, G, A, I, J, L, phi=0.0):
     k = np.zeros((12, 12))
     a = E * A / L
     k[0, 0] = k[6, 6] = a
@@ -68,14 +74,15 @@ def local_k(E, G, A, I, J, L):
     k[3, 9] = k[9, 3] = -t
     b = E * I / L ** 3
     for (v1, r1, v2, r2, s) in ((1, 5, 7, 11, 1.0), (2, 4, 8, 10, -1.0)):
-        k[v1, v1] = k[v2, v2] = 12 * b
-        k[v1, v2] = k[v2, v1] = -12 * b
-        k[v1, r1] = k[r1, v1] = 6 * b * L * s
-        k[v1, r2] = k[r2, v1] = 6 * b * L * s
-        k[r1, v2] = k[v2, r1] = -6 * b * L * s
-        k[v2, r2] = k[r2, v2] = -6 * b * L * s
-        k[r1, r1] = k[r2, r2] = 4 * b * L * L
-        k[r1, r2] = k[r2, r1] = 2 * b * L * L
+        d = 1.0 + phi
+        k[v1, v1] = k[v2, v2] = 12 * b / d
+        k[v1, v2] = k[v2, v1] = -12 * b / d
+        k[v1, r1] = k[r1, v1] = 6 * b * L * s / d
+        k[v1, r2] = k[r2, v1] = 6 * b * L * s / d
+        k[r1, v2] = k[v2, r1] = -6 * b * L * s / d
+        k[v2, r2] = k[r2, v2] = -6 * b * L * s / d
+        k[r1, r1] = k[r2, r2] = (4 + phi) * b * L * L / d
+        k[r1, r2] = k[r2, r1] = (2 - phi) * b * L * L / d
     return k
 
 
@@ -127,12 +134,12 @@ def solve(fr: Frame, weight=True, thermal=True, max_iter=40, accel=(0.0, 0.0, 0.
     Rm, Ls, kes, feqs = [], [], [], []
     for el in fr.elems:
         R, L = axes(fr.nodes[el.n1], fr.nodes[el.n2])
-        ke = local_k(el.E, el.G, el.A, el.I / el.kflex, el.J, L)
+        ke = local_k(el.E, el.G, el.A, el.I / el.kflex, el.J, L, shear_phi(el, L))
         T = _T(R)
         idx = list(range(6 * el.n1, 6 * el.n1 + 6)) + list(range(6 * el.n2, 6 * el.n2 + 6))
         K[np.ix_(idx, idx)] += T.T @ ke @ T
         wd = el.w_down if weight else 0.0
-        e2 = Elem(el.n1, el.n2, el.E, el.A, el.I, el.nu, el.kflex, wd * (1.0 + accel[2]), el.eps_th if thermal else 0.0, el.w_x + wd * accel[0], el.w_y + wd * accel[1])
+        e2 = Elem(el.n1, el.n2, el.E, el.A, el.I, el.nu, el.kflex, wd * (1.0 + accel[2]), el.eps_th if thermal else 0.0, el.w_x + wd * accel[0], el.w_y + wd * accel[1], el.shear)
         fe = _fixed_end_local(e2, R, L)
         F[idx] += T.T @ fe
         Rm.append(R), Ls.append(L), kes.append(ke), feqs.append(fe)

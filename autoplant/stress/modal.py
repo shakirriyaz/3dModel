@@ -53,7 +53,7 @@ class ModalModel:
         self.edata = []
         for el in fr.elems:
             R, L = S.axes(fr.nodes[el.n1], fr.nodes[el.n2])
-            ke = S.local_k(el.E, el.G, el.A, el.I / el.kflex, el.J, L)
+            ke = S.local_k(el.E, el.G, el.A, el.I / el.kflex, el.J, L, S.shear_phi(el, L))
             T = S._T(R)
             idx = list(range(6 * el.n1, 6 * el.n1 + 6)) + list(range(6 * el.n2, 6 * el.n2 + 6))
             K[np.ix_(idx, idx)] += T.T @ ke @ T

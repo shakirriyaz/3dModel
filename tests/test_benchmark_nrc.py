@@ -18,6 +18,7 @@ NODES = {1: (0, 0, 0), 2: (0, 54.45, 0), 3: (0, 108.9, 0), 4: (10.632, 134.568, 
 MASS = {2: .03988, 3: .05032, 4: .02088, 5: .01698, 6: .01307, 7: .01698, 8: .01044, 9: .01795, 10: .01501}      # lb s^2/in
 REF_HZ = [28.53, 55.77, 81.50, 141.7, 162.8]                                                                    # report, "print of frequencies"
 OD, T, E_PSI, NU, R_BEND = 7.288, 0.241, 24e6, 0.3, 36.3
+SHEAR = 0.5                         # shear area factor (A/2, thin tube): EPIPE beams include shear deformation; without it every problem runs high
 
 
 def build(nsub=6):
@@ -37,7 +38,7 @@ def build(nsub=6):
     elems = []
 
     def seg(a, b, k=1.0):
-        elems.append(S.Elem(a, b, E, A, I, NU, k, 0.0))
+        elems.append(S.Elem(a, b, E, A, I, NU, k, 0.0, shear=SHEAR))
 
     def arc(c, n_from, n_mid, n_to):
         """two 45 degree halves about centre c, each cut into nsub pieces"""
@@ -75,8 +76,7 @@ def test_hovgaard_frequencies_match_the_published_benchmark():
     f = list(mm.f_hz[:5])
     err = [100 * (a - b) / b for a, b in zip(f, REF_HZ)]
     print("flexibility factor", round(kb, 3), "\nmodel    ", [round(x, 2) for x in f], "\nbenchmark", REF_HZ, "\nerror %  ", [round(e, 1) for e in err])
-    assert max(abs(e) for e in err) < 5.0          # published 3D beam codes agree within a few percent on this problem
-    assert abs(err[0]) < 2.5
+    assert max(abs(e) for e in err) < 0.5
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -97,7 +97,7 @@ def build_coffee_table():
     od, t = 2.375 * IN, 0.154 * IN
     A = math.pi / 4 * (od ** 2 - (od - 2 * t) ** 2)
     I = math.pi / 64 * (od ** 4 - (od - 2 * t) ** 4)
-    elems = [S.Elem(pos[a], pos[b], 27.9e6 * PSI, A, I, 0.3, 1.0, 0.0) for a, b in COFFEE_ELEMS]
+    elems = [S.Elem(pos[a], pos[b], 27.9e6 * PSI, A, I, 0.3, 1.0, 0.0, shear=SHEAR) for a, b in COFFEE_ELEMS]
     loads = {pos[n]: np.array([0, 0, -m * M_LB_S2_IN_T * modal.G_MM, 0, 0, 0]) for n, m in COFFEE_MASS.items()}
     return S.Frame(nodes, elems, [S.Restraint(pos[n]) for n in (15, 16, 17, 18)], loads)
 
@@ -107,7 +107,7 @@ def test_coffee_table_frequencies_match_the_published_benchmark():
     f = list(mm.f_hz[:5])
     err = [100 * (a - b) / b for a, b in zip(f, COFFEE_REF_HZ)]
     print("\nmodel    ", [round(float(x), 3) for x in f], "\nbenchmark", COFFEE_REF_HZ, "\nerror %  ", [round(float(e), 2) for e in err])
-    assert max(abs(e) for e in err) < 2.0
+    assert max(abs(e) for e in err) < 0.2
 
 
 # Spectrum of Figure 2.2 (period s, acceleration in/s2), applied with weights X 1.0, Y (vertical) 0.6667, Z 1.0.  Only the displacements of the
@@ -190,7 +190,7 @@ def build_problem3(nsub=4):
 
     for n in P3:
         idx[n] = add(P3[n])
-    elems = [S.Elem(idx[a], idx[b], E, A, I, NU, 1.0, wd) for a, b in P3_TANGENTS]
+    elems = [S.Elem(idx[a], idx[b], E, A, I, NU, 1.0, wd, shear=SHEAR) for a, b in P3_TANGENTS]
     for a, b, _, c in P3_BENDS:
         pa, pb, c = np.array(P3[a], float), np.array(P3[b], float), np.array(c, float)
         u, v = pa - c, pb - c
@@ -202,7 +202,7 @@ def build_problem3(nsub=4):
             th = ang * s / nsub
             w = u * math.cos(th) + np.cross(axis, u) * math.sin(th) + axis * (axis @ u) * (1 - math.cos(th))
             i = idx[b] if s == nsub else add(c + w)
-            elems.append(S.Elem(prev, i, E, A, I, NU, kb, wd))
+            elems.append(S.Elem(prev, i, E, A, I, NU, kb, wd, shear=SHEAR))
             prev = i
     restr = [S.Restraint(idx[1]), S.Restraint(idx[21]), S.Restraint(idx[17], fixed=(True, True, True, False, False, False))]
     for n, g, k in P3_SPRINGS:                                                    # axial truss to a fixed ground node: EA/L = k
@@ -221,4 +221,4 @@ def test_problem3_frequencies_match_the_published_benchmark():
     f = [float(x) for x in mm.f_hz[:10]]
     err = [100 * (a - b) / b for a, b in zip(f, P3_REF_HZ)]
     print("\nflexibility factor", round(kb, 3), "\nmodel    ", [round(x, 2) for x in f], "\nbenchmark", P3_REF_HZ, "\nerror %  ", [round(e, 1) for e in err])
-    assert max(abs(e) for e in err) < 4.0 and abs(err[0]) < 2.0
+    assert max(abs(e) for e in err) < 2.5 and abs(err[0]) < 1.0

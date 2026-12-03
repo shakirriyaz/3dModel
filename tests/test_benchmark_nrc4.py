@@ -2,6 +2,7 @@
 
 Geometry, sections, nodal masses, bend tangent-intersection points, boundary springs and the 30 reference frequencies are transcribed from
 the report (EPIPE solution).  The two loops are mirror images about the X = 0 plane; the report's Y axis is vertical.
+Shear deformation is included (shear area = A/2, the thin-tube value): without it the thin-walled steam-generator skirts and pump columns are ~1.6x too stiff.
 Rates printed as .1000E+11 / .5000E+08 / .1000E+08 are 1e10 / 5e7 / 1e7 lb/in."""
 import math
 import numpy as np
@@ -77,7 +78,7 @@ def _arc(A, B, T, R, n):
     return out, R / math.tan(half), np.linalg.norm(A - T)
 
 
-def build_problem4(nsub=4, pressure=True):
+def build_problem4(nsub=4, pressure=True, shear=0.5):
     E = E_PSI * PSI
     pts, idx = [], {}
     for n in sorted(N4):
@@ -94,7 +95,7 @@ def build_problem4(nsub=4, pressure=True):
     elems = []
     for a, b, s in TAN:
         I, A, w = props(s)
-        elems.append(S.Elem(idx[a], idx[b], E, A, I, NU, 1.0, w))
+        elems.append(S.Elem(idx[a], idx[b], E, A, I, NU, 1.0, w, shear=shear))
     for a, b, s, R, T in BEND:
         I, A, w = props(s)
         od, t, _ = SECTION[s]
@@ -107,9 +108,9 @@ def build_problem4(nsub=4, pressure=True):
         prev = idx[a]
         for q in mids:
             pts.append(_pt(q))
-            elems.append(S.Elem(prev, len(pts) - 1, E, A, I, NU, k, w))
+            elems.append(S.Elem(prev, len(pts) - 1, E, A, I, NU, k, w, shear=shear))
             prev = len(pts) - 1
-        elems.append(S.Elem(prev, idx[b], E, A, I, NU, k, w))
+        elems.append(S.Elem(prev, idx[b], E, A, I, NU, k, w, shear=shear))
     restr = [S.Restraint(idx[n]) for n in FIXED if n not in (5, 6, 7, 8, 41, 42, 43, 44, 45, 46, 52, 53, 54, 55, 56, 57, 91, 92, 93, 94)]
     for n, g, k in SPR:
         L = math.dist(pts[idx[g]], pts[idx[n]])
@@ -128,13 +129,10 @@ def test_bend_geometry_is_consistent_with_the_printed_tangent_points():
         assert math.dist(N4[b], T) == __import__("pytest").approx(tl, rel=0.02), (a, b)
 
 
-@pytest.mark.xfail(reason="NOT reproduced after fixing a coordinate typo (nodes 1-3 sit at X = 384): all 30 frequencies come out high, +2.5 % to +33 % "
-                   "(mean 13.6 %). Steam-generator modes 7.8 Hz against 6.1-6.6, reactor-X modes 22 against 28, 50 Hz modes against 40. No single "
-                   "scalar (E, mass, bend flexibility, reactor springs, section thickness) fixes the whole spectrum, so the cause is unidentified.", strict=False)
 def test_problem4_frequencies_match_the_published_benchmark():
     fr = build_problem4(4)
     mm = modal.ModalModel(fr, cutoff_hz=60.0, max_modes=40)
     f = [float(x) for x in mm.f_hz[:30]]
     err = [100 * (a - b) / b for a, b in zip(f, REF4)]
     print("\nmodel    ", [round(x, 2) for x in f], "\nerror %  ", [round(e, 1) for e in err])
-    assert len(f) == 30 and max(abs(e) for e in err) < 5.0
+    assert len(f) == 30 and max(abs(e) for e in err[:18]) < 0.5 and max(abs(e) for e in err) < 3.0

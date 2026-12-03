@@ -43,6 +43,7 @@ MASS7 = {5: .47179, 10: .37604, 15: .40399, 20: .35016, 25: .22179, 30: .33799, 
          125: .29736, 130: .12733}
 REF7 = [5.034, 7.813, 8.193, 8.977, 9.312, 9.895, 13.22, 14.96, 15.07, 17.75, 18.21, 22.90, 25.02, 25.85, 26.94, 28.13, 30.30, 35.22, 37.10,
         42.61, 44.42, 48.09]
+SHEAR = 0.5                         # shear area factor (A/2, thin tube): EPIPE beams include shear deformation; without it every problem runs high
 
 
 def build_problem7(nsub=6):
@@ -58,7 +59,7 @@ def build_problem7(nsub=6):
     elems = []
     for a, b, mat, sec in TAN7:
         I, A = props(sec)
-        elems.append(S.Elem(idx[a], idx[b], MAT7[mat] * PSI, A, I, 0.3, 1.0, 0.0))
+        elems.append(S.Elem(idx[a], idx[b], MAT7[mat] * PSI, A, I, 0.3, 1.0, 0.0, shear=SHEAR))
     for a, b, sec, R, T in BEND7:
         I, A = props(sec)
         od, t = SEC7[sec]
@@ -68,9 +69,9 @@ def build_problem7(nsub=6):
         prev = idx[a]
         for q in mids:
             pts.append(_pt(q))
-            elems.append(S.Elem(prev, len(pts) - 1, MAT7[1] * PSI, A, I, 0.3, k, 0.0))
+            elems.append(S.Elem(prev, len(pts) - 1, MAT7[1] * PSI, A, I, 0.3, k, 0.0, shear=SHEAR))
             prev = len(pts) - 1
-        elems.append(S.Elem(prev, idx[b], MAT7[1] * PSI, A, I, 0.3, k, 0.0))
+        elems.append(S.Elem(prev, idx[b], MAT7[1] * PSI, A, I, 0.3, k, 0.0, shear=SHEAR))
     restr = [S.Restraint(idx[n]) for n in ANCHOR7]
     E = MAT7[1] * PSI
     for n, d, k in SPR7:
@@ -95,4 +96,4 @@ def test_problem7_frequencies_match_the_published_benchmark():
     f = [float(x) for x in mm.f_hz[:22]]
     err = [100 * (a - b) / b for a, b in zip(f, REF7)]
     print("\nmodel   ", [round(x, 2) for x in f], "\nerror % ", [round(e, 1) for e in err])
-    assert len(f) == 22 and max(abs(e) for e in err) < 2.0
+    assert len(f) == 22 and max(abs(e) for e in err) < 0.5

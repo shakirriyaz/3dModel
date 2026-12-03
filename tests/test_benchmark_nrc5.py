@@ -29,6 +29,7 @@ SPR5 = [(7, 37, 1e7), (18, 38, 1e7), (18, 39, 1e7), (13, 34, 450.0), (25, 35, 80
 MASS5 = {4: 2.8116, 7: 4.0432, 10: 2.5489, 11: 1.4063, 12: 1.4503, 13: 1.8685, 15: 2.8566, 18: 2.0246, 22: 6.7857, 23: .63406, 25: .59369, 27: 6.9539,
          28: .63406, 31: 3.7396}                                                  # lb s^2/in at each translational DOF
 REF5 = [4.036, 4.257, 9.116, 11.19, 17.11, 18.17, 22.38, 27.19, 28.01, 37.98, 40.97]
+SHEAR = 0.5                         # shear area factor (A/2, thin tube): EPIPE beams include shear deformation; without it every problem runs high
 
 
 def build_problem5(nsub=6):
@@ -46,7 +47,7 @@ def build_problem5(nsub=6):
     elems = []
     for a, b, m, s in TAN5:
         I, A = props(s)
-        elems.append(S.Elem(idx[a], idx[b], MAT5[m] * PSI, A, I, 0.3, 1.0, 0.0))
+        elems.append(S.Elem(idx[a], idx[b], MAT5[m] * PSI, A, I, 0.3, 1.0, 0.0, shear=SHEAR))
     for a, b, m, s, R, T in BEND5:
         I, A = props(s)
         od, t = SEC5[s]
@@ -56,9 +57,9 @@ def build_problem5(nsub=6):
         prev = idx[a]
         for q in mids:
             pts.append(_pt(q))
-            elems.append(S.Elem(prev, len(pts) - 1, MAT5[m] * PSI, A, I, 0.3, k, 0.0))
+            elems.append(S.Elem(prev, len(pts) - 1, MAT5[m] * PSI, A, I, 0.3, k, 0.0, shear=SHEAR))
             prev = len(pts) - 1
-        elems.append(S.Elem(prev, idx[b], MAT5[m] * PSI, A, I, 0.3, k, 0.0))
+        elems.append(S.Elem(prev, idx[b], MAT5[m] * PSI, A, I, 0.3, k, 0.0, shear=SHEAR))
     restr = [S.Restraint(idx[1]), S.Restraint(idx[33])]
     for n, g, k in SPR5:
         L = math.dist(pts[idx[g]], pts[idx[n]])
@@ -79,4 +80,4 @@ def test_problem5_frequencies_match_the_published_benchmark():
     f = [float(x) for x in mm.f_hz[:11]]
     err = [100 * (a - b) / b for a, b in zip(f, REF5)]
     print("\nmodel   ", [round(x, 2) for x in f], "\nerror % ", [round(e, 1) for e in err])
-    assert len(f) == 11 and max(abs(e) for e in err[:6]) < 2.5 and max(abs(e) for e in err) < 6.5      # lumped-mass solver runs 2-6 % high in the upper modes
+    assert len(f) == 11 and max(abs(e) for e in err) < 1.0

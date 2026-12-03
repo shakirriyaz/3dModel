@@ -33,6 +33,7 @@ MASS6 = {4: 9.925, 5: 5.453, 6: 4.888, 7: 5.888, 9: 5.373, 11: 3.95, 12: 2.43, 1
          25: 7.611, 27: 7.611, 29: 7.611, 31: 7.611, 33: 7.601, 35: 10.293, 36: 7.518, 37: 3.877, 38: 10.528}
 REF6 = [6.391, 9.993, 13.27, 14.49, 15.33, 17.50, 19.09, 19.62, 21.44, 28.71, 29.86, 31.48, 32.01, 36.37, 40.98, 41.37, 47.39, 49.77, 50.13, 52.93,
         56.90, 58.51, 67.47, 70.46, 75.41, 79.18, 80.74, 86.11]
+SHEAR = 0.5                         # shear area factor (A/2, thin tube): EPIPE beams include shear deformation; without it every problem runs high
 
 
 def build_problem6(nsub=6):
@@ -60,11 +61,11 @@ def build_problem6(nsub=6):
             prev = idx[a]
             for q in mids:
                 pts.append(_pt(q))
-                elems.append(S.Elem(prev, len(pts) - 1, E, A, I, 0.3, k, 0.0))
+                elems.append(S.Elem(prev, len(pts) - 1, E, A, I, 0.3, k, 0.0, shear=SHEAR))
                 prev = len(pts) - 1
-            elems.append(S.Elem(prev, idx[b], E, A, I, 0.3, k, 0.0))
+            elems.append(S.Elem(prev, idx[b], E, A, I, 0.3, k, 0.0, shear=SHEAR))
         else:
-            elems.append(S.Elem(idx[a], idx[b], E, A, I, 0.3, 1.0, 0.0))
+            elems.append(S.Elem(idx[a], idx[b], E, A, I, 0.3, 1.0, 0.0, shear=SHEAR))
     restr = [S.Restraint(idx[1]), S.Restraint(idx[41])]
     for n, g, k in SPR6:
         L = math.dist(pts[idx[g]], pts[idx[n]])
@@ -85,4 +86,4 @@ def test_problem6_frequencies_match_the_published_benchmark():
     f = [float(x) for x in mm.f_hz[:28]]
     err = [100 * (a - b) / b for a, b in zip(f, REF6)]
     print("\nmodel   ", [round(x, 2) for x in f], "\nerror % ", [round(e, 1) for e in err])
-    assert len(f) == 28 and max(abs(e) for e in err[:10]) < 3.0 and max(abs(e) for e in err) < 10.0     # error grows with frequency (lumped-mass solver runs high)
+    assert len(f) == 28 and max(abs(e) for e in err) < 1.0
