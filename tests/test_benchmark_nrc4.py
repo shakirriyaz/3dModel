@@ -12,7 +12,7 @@ IN, PSI = 25.4, 0.00689476
 M = 0.175127                                   # lb s^2/in -> tonne
 E_PSI, NU, P_PSI = 29e6, 0.3, 2400.0
 
-_half = {1: (0, 696, 0), 2: (0, 552, 0), 3: (0, 456, 0), 4: (384, 276, 0), 5: (383, 276, 0), 6: (384, 276, 1), 7: (385, 276, 0), 8: (384, 276, -1),
+_half = {1: (384, 696, 0), 2: (384, 552, 0), 3: (384, 456, 0), 4: (384, 276, 0), 5: (383, 276, 0), 6: (384, 276, 1), 7: (385, 276, 0), 8: (384, 276, -1),
          9: (384, 96, 0), 10: (384, -180, 0), 11: (399, 26.9, -56), 12: (338.8, 42.1, 0), 13: (399, 26.9, 56), 14: (402.6, -11.6, -69.5),
          15: (248.4, 0, 0), 16: (402.6, -11.6, 69.5), 17: (402.6, -72, -69.5), 18: (402.6, -72, 69.5), 19: (354.7, -132, -105.6),
          20: (354.7, -132, 105.6), 21: (335.9, -132, -119.9), 22: (335.9, -132, 119.9), 23: (288, -72, -156), 24: (288, -72, 156),
@@ -128,9 +128,9 @@ def test_bend_geometry_is_consistent_with_the_printed_tangent_points():
         assert math.dist(N4[b], T) == __import__("pytest").approx(tl, rel=0.02), (a, b)
 
 
-@pytest.mark.xfail(reason="NOT reproduced: lowest steam-generator sway modes come out 2.9/5.0 Hz against 6.13/6.56 Hz in the report (53 % low); "
-                   "the pump-support modes (6.9 vs 6.6 Hz) and the 30 Hz piping cluster are within about 5-8 %. Clamping the rotations of nodes 4 and 90 "
-                   "gives 6.69 Hz but is not supported by the printed input, so it is not used. Cause unidentified.", strict=False)
+@pytest.mark.xfail(reason="NOT reproduced after fixing a coordinate typo (nodes 1-3 sit at X = 384): all 30 frequencies come out high, +2.5 % to +33 % "
+                   "(mean 13.6 %). Steam-generator modes 7.8 Hz against 6.1-6.6, reactor-X modes 22 against 28, 50 Hz modes against 40. No single "
+                   "scalar (E, mass, bend flexibility, reactor springs, section thickness) fixes the whole spectrum, so the cause is unidentified.", strict=False)
 def test_problem4_frequencies_match_the_published_benchmark():
     fr = build_problem4(4)
     mm = modal.ModalModel(fr, cutoff_hz=60.0, max_modes=40)
