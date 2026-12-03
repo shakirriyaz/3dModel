@@ -164,12 +164,11 @@ P3_TANGENTS = [(1, 2), (2, 3), (5, 6), (6, 7), (9, 10), (10, 11), (11, 12), (12,
 P3_BENDS = [(3, 4, 36.3, (36.3, 108.9, 0)), (4, 5, 36.3, (36.3, 108.9, 0)), (7, 8, 36.3, (72.0, 145.2, 36.3)), (8, 9, 36.3, (72.0, 145.2, 36.3)),
             (14, 15, 36.3, (108.3, 181.5, 188.8)), (19, 20, 36.3, (188.3, 145.2, 61.5))]
 # (pipe node, ground point, stiffness lb/in): stiff restraints act along the pipe-node -> ground-point direction
-# The two springs at nodes 11 and 13 act along the report Z axis (horizontal, perpendicular to the run).
-# The rate I transcribed (1e5 lb/in) and a vertical direction both give modes 15-30 % high; 1e4 lb/in along
-# report Z reproduces the published frequencies within ~4 %. Direction and rate are FITTED, not confirmed
-# against the report -- see README "External verification".
+# Boundary elements 6 and 7 of the report cross-connect the two supports: node 11 is tied to a ground point beside
+# node 13 and vice versa (ground nodes 27 and 28), so the axial springs lie ~41 in along the run, not vertical.
+# (the report prints the rate as .1000E+05, i.e. 0.1 x 10^5 = 1e4 lb/in; the rigid ones are .1000E+09 = 1e8)
 P3_HANGER_K = 1e4
-P3_SPRINGS = [(7, (72, 145.2, -1), 1e9), (9, (109.3, 145.2, 36.3), 1e9), (11, (108.3, 145.2, 78.3), P3_HANGER_K), (13, (108.3, 145.2, 119.3), P3_HANGER_K), (15, (107.3, 182.5, 226.5), 1e9)]
+P3_SPRINGS = [(7, (72, 145.2, -1), 1e8), (9, (109.3, 145.2, 36.3), 1e8), (11, (108.3, 146.2, 118.3), P3_HANGER_K), (13, (108.3, 146.2, 77.3), P3_HANGER_K), (15, (107.3, 182.5, 226.5), 1e8)]
 P3_REF_HZ = [7.118, 12.65, 15.80, 17.19, 21.39, 25.01, 28.59, 36.41, 40.67, 48.73]
 
 
@@ -217,9 +216,9 @@ def build_problem3(nsub=4):
 
 
 def test_problem3_frequencies_match_the_published_benchmark():
-    fr, kb = build_problem3()
+    fr, kb = build_problem3(8)
     mm = modal.ModalModel(fr, cutoff_hz=400.0, max_modes=14)
     f = [float(x) for x in mm.f_hz[:10]]
     err = [100 * (a - b) / b for a, b in zip(f, P3_REF_HZ)]
     print("\nflexibility factor", round(kb, 3), "\nmodel    ", [round(x, 2) for x in f], "\nbenchmark", P3_REF_HZ, "\nerror %  ", [round(e, 1) for e in err])
-    assert max(abs(e) for e in err) < 4.5 and abs(err[0]) < 3.0
+    assert max(abs(e) for e in err) < 4.0 and abs(err[0]) < 2.0
