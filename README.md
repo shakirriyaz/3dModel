@@ -15,6 +15,26 @@ pytest
 Environment: `AUTOPLANT_DATA` (team database + project files, default: temp dir), `PORT`, `HOST`,
 `AUTOPLANT_STEP_PYTHON` (see STEP below).
 
+## Plant services (instruments, electrical, cable trays, HVAC, underground)
+`autoplant/services/` runs after the steel is final and writes `project.services` (saved with the model), CSV schedules (`instrument_index`, `junction_box_schedule`, `load_list`,
+`cable_schedule`, `tray_schedule`, `hvac_schedule`, `underground_schedule`, `foundation_schedule` - output `services`), viewer layers, IFC (IfcSensor, IfcCableCarrierSegment,
+IfcDuctSegment, IfcFooting, ...) and DXF layers `SVC-*`. Everything is **rule-based at hand-calculation level with placeholder inputs**; switch off with `services_auto: false`.
+* **Instruments** (`instruments.py`): pump PT/PI/FT/XS, vessel LT/LG/PT/TT (column: tray TT + DPT), exchanger TI, control-valve positioners, PSV tags - placed on the real
+  geometry where reachable (transmitters on tall vessels are mounted at reach height, flagged), flow elements with 10 D / 5 D straight run (5 D / 3 D with a flow conditioner,
+  3 D / 2 D with a magnetic / Coriolis meter when the line is too short), junction boxes at grade, instrument index, clash-free bodies.
+* **Electrical** (`electrical.py`): control / substation building outside the process area (>= 15 m, placeholder), motor kW from the hydraulics (or the discharge size), 400 V / 6.6 kV,
+  full-load current, XLPE cable sizing (current with derating, running <= 3 % and starting <= 15 % voltage drop, real routed lengths), instrument pairs and multicables with spares,
+  light masts and feeders, transformer size, Ex basis (placeholder). Not modelled: short circuit, protection settings, earth-fault loop, switchgear design.
+* **Cable trays** (`trays.py`): power and instrument trunks along the rack (outrigger brackets) or at low level, branches to every consumer by the shortest clear path (over the rack
+  too), 300 mm power / instrument segregation, 40 % fill, widths 150-900, support spacing <= 3 m; consumers without a clear route are fed through the duct bank.
+* **HVAC** (`hvac.py`): building cooling load, package AHUs N+1, supply trunk / branches / diffusers at ceiling level, outside air + control-room pressurisation, fan power, velocity and
+  headroom checks. Not modelled: psychrometrics, return / extract, fire dampers, chilled-water plant.
+* **Underground** (`underground.py`): foundation pads (rack / support columns, stanchions, equipment), oily-water drains with falls, manholes and sump (routed round the pads),
+  fire-water ring main with hydrants, cable duct bank, earthing ring and rods; crossings checked for 450 mm separation. Not modelled: soil, groundwater, piling, hydraulic network
+  analysis, cathodic protection.
+* **Pipe shoes and chains** (`steel_detail.py`): every rest / guide / anchor on a horizontal pipe gets a shoe plate with M12-M20 U-bolts, guide plates (3 mm gap) or anchor stops;
+  chainwheel valves get a chain drop checked for clearance (chain guide brackets up to 900 mm when the rim is blocked).
+
 ## Pipeline
 `input -> size-aware templates -> area/rack-aware layout -> nozzles -> 3D routing -> QC gates -> outputs`
 
@@ -262,7 +282,7 @@ Without it, STEP is skipped with a clear message; everything else still runs.
   reference deliverable set from a past project. Nothing here copies AVEVA code, formats, icons or screens (clean-room).
 * P&ID files rarely contain equipment sizes, line lengths or supports, so sizes/geometry are **assumed** (flagged as QC warnings).
   Pipe size from the P&ID is used when present, otherwise NPS 4 (warned); branch sizes are assumed.
-* No HVAC, cable trays, foundations or structural analysis beyond the simplified member checks; the stress analysis is preliminary (spring/snubber catalogues are generic; valve weights are estimated unless your spec gives them); P&ID recognition reads vector PDF / DXF only (no scans, no DWG).
+* Plant services (instruments, electrical, trays, HVAC, underground) are rule-based at hand-calculation level (see above); no structural analysis beyond the simplified member checks; the stress analysis is preliminary (spring/snubber catalogues are generic; valve weights are estimated unless your spec gives them); P&ID recognition reads vector PDF / DXF only (no scans, no DWG).
 * Pipe-rack: one straight rack along X, pipes up to ~NPS 14; rack steel is sized in the schedule but drawn at nominal members.
 * Spec import reads our open table format. It does **not** read AVEVA's proprietary spec databases (no reverse engineering) - export your spec to CSV/Excel in this layout. Not yet modelled: spec breaks inside a line, tee run/branch dimensions unless you supply them, valve / fitting pressure-temperature ratings, per-class support/vent/drain rules.
 * Auth is simple (scrypt passwords, session tokens, roles). Put it behind HTTPS and your SSO/reverse proxy for real use.
@@ -273,5 +293,5 @@ Without it, STEP is skipped with a clear message; everything else still runs.
 2. Reference-deliverable matching: drawing / isometric / BOM formats to your standard (needs your reference set).
 3. API 610 / 617 / 661 nozzle rules and local shell stress (WRC 107 / 297) - need the standards' tables; buried pipe; fluid-structure interaction and cavitation in the surge model; two-phase / flashing relief; relief-network calculations.
 4. Layout engine that uses the spacing table and the maintenance zones; PDF recognition with symbol detection for scanned drawings.
-5. Cable trays, HVAC, instruments, electrical, underground; structural analysis beyond the member checks.
+5. Detailed design of the services (loop diagrams, short circuit / protection, psychrometrics, soil / piling, hydraulic networks); structural analysis beyond the member checks.
 6. Multi-node deployment (job queue, PostgreSQL), desktop / mobile packaging.

@@ -56,6 +56,17 @@ def write_dxf(prj: Project, routes: dict[str, Route], path: str, stamp: str):
         if pl["kind"] == "base plate":
             lo, hi = pl["lo"], pl["hi"]
             msp.add_lwpolyline([(lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])], close=True, dxfattribs={"layer": "STEEL-DETAIL"})
+    if getattr(prj, "services", None):
+        from ..services import viewer as _sv
+        for lname, ly in _sv.layers(prj).items():
+            lay = "SVC-" + lname.upper()
+            doc.layers.add(lay, color=140 + 10 * (hash(lname) % 8))
+            for lo, hi, col in ly["boxes"]:
+                msp.add_lwpolyline([(lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])], close=True, dxfattribs={"layer": lay})
+                msp.add_lwpolyline([(lo[0], lo[2] + off), (hi[0], lo[2] + off), (hi[0], hi[2] + off), (lo[0], hi[2] + off)], close=True, dxfattribs={"layer": lay})
+            for pts_, r_, col in ly["paths"]:
+                for a, b in zip(pts_, pts_[1:]):
+                    msp.add_line((a[0], a[1]), (b[0], b[1]), dxfattribs={"layer": lay})
     for ln in prj.lines:
         rt = routes.get(ln.id)
         if rt is None or rt.status != "routed":

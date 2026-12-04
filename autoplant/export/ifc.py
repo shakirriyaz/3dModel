@@ -125,6 +125,21 @@ def write_ifc(prj: Project, routes: dict[str, Route], path: str):
             make("IfcColumn", s.id + "-STANCHION", [sb.extrude(col, magnitude=s.height, position=(s.pos[0], s.pos[1], 0.0))],
                  props={"Role": "pipe support stanchion", "Support": s.id})
 
+    if getattr(prj, "services", None):                                  # plant services: instruments, trays, building, HVAC, buried lines, foundations
+        from ..services import viewer as _sv
+        cls_of = {"instruments": "IfcSensor", "trays": "IfcCableCarrierSegment", "building": "IfcWall", "hvac": "IfcDuctSegment", "underground": "IfcPipeSegment", "foundations": "IfcFooting"}
+        for lname, ly in _sv.layers(prj).items():
+            for k, (lo, hi, col) in enumerate(ly["boxes"]):
+                if min(hi[q] - lo[q] for q in range(3)) <= 0:
+                    continue
+                prof = sb.rectangle(size=(hi[0] - lo[0], hi[1] - lo[1]))
+                make(cls_of[lname], f"{lname.upper()}-{k + 1:03d}", [sb.extrude(prof, magnitude=hi[2] - lo[2], position=((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))], props={"Layer": ly["label"]})
+            for k, (pts_, r_, col) in enumerate(ly["paths"]):
+                for i, (a, b) in enumerate(zip(pts_, pts_[1:])):
+                    L_ = math.dist(a, b)
+                    if L_ > 1:
+                        make("IfcPipeSegment", f"{lname.upper()}-P{k + 1:03d}-{i + 1}", [cyl(tuple(a), _unit(tuple(b[q] - a[q] for q in range(3))), L_, r_)], predefined="RIGIDSEGMENT", props={"Layer": ly["label"]})
+
     by_id = {l.id: l for l in prj.lines}
     for lid, rt in routes.items():
         if rt.status != "routed":

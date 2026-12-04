@@ -394,6 +394,76 @@ def generate(prj: Project, routes: dict, std):
                     nbo, dia, uu = shear_bolts(F, std, min_n=2)
                     conn("brace gusset", bid, f"{p['id']} columns", "160x160x10", nbo, dia, F, max(uu, u), "X-bracing, tension-only")
 
+    # ------------------------------------------------------------------ pipe shoes: U-bolts, guide plates, anchor stops (rests / guides / anchors)
+    from .supports import _dseg
+    byl = {l.id: l for l in prj.lines}
+    for s in prj.supports:
+        if s.kind not in ("rest", "guide", "anchor"):
+            continue
+        ln = byl.get(s.line)
+        rt = routes.get(s.line)
+        if ln is None or rt is None or rt.status != "routed":
+            continue
+        best = min(zip(rt.points, rt.points[1:]), key=lambda ab: _dseg(s.pos, ab[0], ab[1]))
+        dv = [best[1][k] - best[0][k] for k in range(3)]
+        if abs(dv[2]) > max(abs(dv[0]), abs(dv[1])):
+            continue                                                       # riser: clamped, no shoe
+        dm = prj.dims(ln)
+        r, rc = dm.r, dm.rc
+        axx = abs(dv[0]) >= abs(dv[1])                                      # pipe runs along x?
+        hw = max(110.0, r * 1.15)
+        zb = s.pos[2] - rc - 100.0                                          # shoe underside (= support steel top)
+        udia = 12 if ln.nps <= 6 else 16 if ln.nps <= 12 else 20
+        ulen = 100.0 + rc + 0.6 * r
+        off = (0.0, rc + udia) if axx else (rc + udia, 0.0)                  # U-bolt legs either side of the pipe, across the shoe
+        add_bolts(s.pos[0], s.pos[1], zb + ulen / 2, 2, [(-off[0], -off[1]), (off[0], off[1])], udia, ulen, f"BT-{s.id}-UB")
+        add_plate(f"{s.id}-SH", (s.pos[0] - hw, s.pos[1] - hw, zb), (s.pos[0] + hw, s.pos[1] + hw, zb + 12.0), "pipe shoe plate")
+        F_ub = max(s.lateral_n, 0.1 * max(s.load_op_n, s.load_hydro_n))
+        conn("pipe shoe U-bolt", s.id, f"{s.line} / support steel", "shoe plate 12 mm", 2, udia, F_ub, F_ub / (2 * _bolt_cap(max(udia, 16), std)[0]),
+             f"U-bolt M{udia} x 2 restrains uplift / lateral slip" if s.kind == "rest" else f"U-bolt M{udia} x 2 + guide plates")
+        gap = 3.0
+        if s.kind == "guide":                                               # two guide plates along the pipe axis, either side of the shoe, welded to the steel
+            for q, sg in enumerate((-1, 1)):
+                if axx:
+                    lo, hi = (s.pos[0] - 100.0, s.pos[1] + sg * (hw + gap) - (0 if sg > 0 else 10.0), zb), (s.pos[0] + 100.0, s.pos[1] + sg * (hw + gap) + (10.0 if sg > 0 else 0), zb + 50.0)
+                else:
+                    lo, hi = (s.pos[0] + sg * (hw + gap) - (0 if sg > 0 else 10.0), s.pos[1] - 100.0, zb), (s.pos[0] + sg * (hw + gap) + (10.0 if sg > 0 else 0), s.pos[1] + 100.0, zb + 50.0)
+                add_plate(f"{s.id}-GP{q + 1}", lo, hi, "guide plate")
+            conn("guide plate", s.id, "shoe / support steel", "2 x 200x50x10", 2, 12, s.lateral_n, s.lateral_n / (2 * _bolt_cap(16, std)[0]), "welded stops, 3 mm gap each side")
+        if s.kind == "anchor":                                              # stop plates at both ends of the shoe (anchor = no axial or lateral movement)
+            for q, sg in enumerate((-1, 1)):
+                if axx:
+                    lo, hi = (s.pos[0] + sg * (hw + gap) - (0 if sg > 0 else 10.0), s.pos[1] - hw, zb), (s.pos[0] + sg * (hw + gap) + (10.0 if sg > 0 else 0), s.pos[1] + hw, zb + 60.0)
+                else:
+                    lo, hi = (s.pos[0] - hw, s.pos[1] + sg * (hw + gap) - (0 if sg > 0 else 10.0), zb), (s.pos[0] + hw, s.pos[1] + sg * (hw + gap) + (10.0 if sg > 0 else 0), zb + 60.0)
+                add_plate(f"{s.id}-ST{q + 1}", lo, hi, "anchor stop")
+            conn("anchor stop", s.id, "shoe / support steel", "2 x 300x60x10", 4, 16, s.lateral_n, s.lateral_n / (4 * _bolt_cap(16, std)[0]), "welded stops, no gap")
+
+    # ------------------------------------------------------------------ chainwheel valves: a chain drop that really clears pipes, steel and equipment
+    allsol = list(obst) + list(boxes.values()) + list(pmem.values()) + [(tuple(m["lo"]), tuple(m["hi"])) for m in d["members"]]
+    for c in prj.chainwheels:
+        ln = byl.get(c["line"])
+        if ln is None:
+            continue
+        r = prj.dims(ln).rc
+        p = c["pos"]
+        hz = p[2] + 250.0 + 35.0 * ln.nps
+        hwc = max(160.0, r * 2.2)
+        floor = 1000.0
+        chosen = None
+        for dist in (hwc * 0.9, hwc * 0.9 + 300.0, hwc * 0.9 + 600.0, hwc * 0.9 + 900.0):      # the first is the rim itself, the others use a chain guide bracket
+            for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                sx, sy = p[0] + dx * dist, p[1] + dy * dist
+                strand = ((sx - 40.0, sy - 40.0, floor), (sx + 40.0, sy + 40.0, hz - hwc * 0.3))
+                if not any(_ov(strand, o, 30.0) for o in allsol):
+                    chosen = (dx, dy, dist)
+                    break
+            if chosen:
+                break
+        c["chain"] = {"dir": list(chosen[:2]) if chosen else [0, 1], "offset_mm": round(chosen[2]) if chosen else round(hwc * 0.9), "guide_mm": round(max(0.0, chosen[2] - hwc * 0.9)) if chosen else 0, "length_mm": round(hz - hwc * 0.3 - floor), "ok": chosen is not None, "wheel_dia_mm": round(2 * hwc), "wheel_el": round(hz)}
+        if chosen is None:
+            d["notes"].append(f"chainwheel on {c['line']} {c['valve']}: no clear chain drop to 1.0 m above grade (pipes / steel / equipment in the way) - move the valve or add a platform")
+
     # ------------------------------------------------------------------ schedule rows (mass) + summary
     for b in d["braces"]:
         L = math.dist(b["a"], b["b"])
