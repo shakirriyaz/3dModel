@@ -206,7 +206,7 @@ function build(){const M=new Mesh(),T=[],Dm=new Mesh();
  });
  const SC={rest:'#7ddc7d',guide:'#ffd54f',anchor:'#ff6b6b',riser_guide:'#4dd0e1',hanger:'#ce93d8',spring:'#66bb6a',constant:'#26a69a',snubber:'#ec407a'};
  const S=new Mesh();(D.supports||[]).forEach(s=>{const c=hex(SC[s.kind]||'#7ddc7d');if(s.h>0&&(s.mounting==='stanchion'||s.mounting==='rack_beam'))S.cyl([s.p[0],s.p[1],s.p[2]-s.h],s.p,45,45,hex('#8791a0'),8,true);
-  const r=130;S.box([s.p[0]-r,s.p[1]-r,s.p[2]-r*1.6],[s.p[0]+r,s.p[1]+r,s.p[2]-r*0.9],c);});
+  const L=D.lines.find(x=>x.id===s.line),pr=L?L.r:60,hw=Math.max(110,pr*1.15);S.box([s.p[0]-hw,s.p[1]-hw,s.p[2]-pr-100],[s.p[0]+hw,s.p[1]+hw,s.p[2]-pr],c);});
   const DT=D.detail||{};
  (DT.members||[]).forEach(m=>Dm.box(m.lo,m.hi,hex(m.kind==='rack stringer'?'#6a7890':'#7b8aa3')));
  (DT.plates||[]).forEach(p=>Dm.box(p.lo,p.hi,hex(p.kind==='base plate'?'#a89c7a':p.kind==='gusset'?'#c9b25a':'#bfa84e')));

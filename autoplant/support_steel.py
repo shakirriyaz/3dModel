@@ -20,7 +20,8 @@ COL = 300.0
 BEAM_D = 250.0
 BEAM_W = 150.0
 ARM = 200.0
-RISE = 60.0            # gap between beam top and pipe bottom (the shoe)
+RISE = 100.0           # beam top to pipe bottom = shoe height (same convention as the stanchions: h = z - r - 100)
+TIP = 150.0            # a cantilever arm runs this far past the pipe axis so the whole shoe sits on it
 MARGIN = 100.0
 MAX_OFFSET = 3500.0
 MAX_SPAN = 6000.0
@@ -172,6 +173,8 @@ def generate(prj: Project, routes: dict, std):
                     hi = (max(cx, p[0]) + (BEAM_W / 2 if d[0] == 0 else 0), max(cy, p[1]) + (BEAM_W / 2 if d[1] == 0 else 0), z_top)
                     arm = _box((lo[0] + (COL / 2 * (1 if cx < p[0] else 0)) if d[0] else lo[0], lo[1] + (COL / 2 * (1 if cy < p[1] else 0)) if d[1] else lo[1], lo[2]),
                                (hi[0] - (COL / 2 * (1 if cx > p[0] else 0)) if d[0] else hi[0], hi[1] - (COL / 2 * (1 if cy > p[1] else 0)) if d[1] else hi[1], hi[2]))
+                    arm = _box((arm[0][0] - (TIP if d[0] and cx > p[0] else 0.0), arm[0][1] - (TIP if d[1] and cy > p[1] else 0.0), arm[0][2]),
+                               (arm[1][0] + (TIP if d[0] and cx < p[0] else 0.0), arm[1][1] + (TIP if d[1] and cy < p[1] else 0.0), arm[1][2]))
                     if not clear(arm, 0.0):
                         continue
                 if _sd.design_column(N, Fh, z_top, 2.0, std, e=50.0 + arm_len)[0] is None:
