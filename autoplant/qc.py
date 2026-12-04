@@ -182,7 +182,8 @@ def run_qc(prj: Project, routes: dict[str, Route], std: Profile, stress=None) ->
             if _overlap(sb, e.box()):
                 add("equipment_clash", "error", lid, f"leg {i} intersects equipment {e.id}", _centre(sb, e.box()))
     # pipe vs rack steel (exact, no extra clearance)
-    steel = rackmod.boxes(prj)
+    from . import structure as _st
+    steel = list(rackmod.boxes(prj)) + [m for m in _st.members(prj) if m[0].startswith("SS-")]
     for lid, i, a, b, r in seg_index:
         sb = _seg_box(a, b, r)
         for name, lo, hi in steel:

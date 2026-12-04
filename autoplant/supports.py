@@ -675,14 +675,14 @@ def check(prj: Project, routes: dict[str, Route], std: Profile) -> list[QCItem]:
             if s.kind in ("rest", "guide", "anchor", "spring", "constant") and s.mounting == "rack_beam":
                 if not _on_beam(prj, s.pos[0], s.pos[2], BRACKET_MAX_MM):
                     add("support_structure", "error", ln.id, f"{s.id} is on the rack but not on a beam (x={s.pos[0]:.0f})", s.pos)
-            if s.mounting == "needs_steel":
+            if s.mounting == "needs_steel" and not s.steel_member:
                 steel_needed.append(s)
             if s.mounting == "stanchion" and not _stanchion_clear(prj, ln, s.pos, s.height, std.stanchion_section_mm, routes, equip):
                 add("support_clash", "error", ln.id, f"stanchion of {s.id} runs into equipment or another line", s.pos)
         if steel_needed:
             ids = ", ".join(x.id.rsplit("-", 1)[-1] for x in steel_needed[:6]) + (" ..." if len(steel_needed) > 6 else "")
             add("support_structure", "warning", ln.id, f"{len(steel_needed)} support(s) ({ids}) at EL {min(x.pos[2] for x in steel_needed):.0f}-{max(x.pos[2] for x in steel_needed):.0f} "
-                f"need supporting steel that is not in the model (above stanchion limit {std.stanchion_max_height_mm:.0f} mm or on a vertical run)", steel_needed[0].pos)
+                f"need supporting steel that could not be placed (above stanchion limit {std.stanchion_max_height_mm:.0f} mm or on a vertical run)", steel_needed[0].pos)
     unknown = [s for s in prj.supports if not any(l.id == s.line for l in prj.lines)]
     for s in unknown:
         add("support_position", "error", s.line, f"support {s.id} belongs to a line that no longer exists")

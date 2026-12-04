@@ -95,7 +95,7 @@ def build_mto(prj: Project, routes: dict[str, Route]) -> list[dict]:
             st["weight_kg"] += s.height / 1000.0 * (_st.mass_per_m(sec) if sec else 40.0)
             st["lines"].add(s.line)
     for r in (getattr(prj, "_steel", None) or []):                     # rack beams / columns and platform framing by section
-        if r["kind"] in ("rack beam", "rack column", "platform deck beams", "platform column") and r["section"] != "NONE":
+        if r["kind"] in ("rack beam", "rack column", "platform deck beams", "platform column", "support beam", "support column") and r["section"] != "NONE":
             code = f"STEEL-{r['section'].replace(' ', '')}"
             st = agg.setdefault(("steel", code, "m"), {"kind": "steel", "code": code, "description": f"{r['section']} S275 ({r['kind']})", "nps": 0, "unit": "m", "qty": 0.0, "weight_kg": 0.0, "lines": set()})
             n = r.get("count", 1)

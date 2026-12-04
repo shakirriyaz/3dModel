@@ -63,6 +63,11 @@ def members(prj: Project) -> list[tuple[str, tuple, tuple]]:
         a = p.get("access")
         if a:
             out.append((f"{p['id']}-{a['type'].upper()}", tuple(a["lo"]), tuple(a["hi"])))
+    for fr in prj.support_steel:                                  # steel under off-grade pipe supports
+        for c in fr["columns"]:
+            out.append((c["id"], tuple(c["lo"]), tuple(c["hi"])))
+        for b in fr["beams"]:
+            out.append((b["id"], tuple(b["lo"]), tuple(b["hi"])))
     return out
 
 

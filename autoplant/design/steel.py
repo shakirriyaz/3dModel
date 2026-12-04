@@ -95,6 +95,9 @@ def design_column(N, Fh, H, K, std, e=50.0):
     return None, u
 
 
+COL_NOM = 300.0
+
+
 def design(prj, routes, std):
     """Size all supporting steel. Returns the schedule rows and sets steel_section / steel_util on the stanchion supports."""
     rows = []
@@ -155,6 +158,41 @@ def design(prj, routes, std):
         s.steel_section, s.steel_util = name or "NONE", round(u, 2)
         rows.append({"member": s.id, "kind": "stanchion", "section": name or "NONE", "length_mm": s.height, "util": round(u, 2), "governing": "axial + bending",
                      "load_kN": round(N / 1000, 2), "mass_kg": round(mass_per_m(name) * s.height / 1000 + 12.0, 1) if name else 0.0, "count": 1})
+    # ---- steel under off-grade supports (autoplant.support_steel): goalpost frames and riser brackets
+    for fr in prj.support_steel:
+        sec = None
+        if fr["kind"] == "goalpost":
+            Ntot = sum(l[1] for l in fr["loads"])
+            Ftot = sum(l[2] for l in fr["loads"])
+            span = fr["span_mm"]
+            ls = [(min(max(l[4], 1.0), span - 1.0), l[1]) for l in fr["loads"]]
+            name, u, gov, RA, RB = design_beam(span, ls, std)
+            b = fr["beams"][0]
+            rows.append({"member": b["id"], "kind": "support beam", "section": name or "NONE", "length_mm": span, "util": round(u, 2), "governing": gov, "load_kN": round(Ntot / 1000, 2),
+                         "mass_kg": round(mass_per_m(name) * span / 1000, 1) if name else 0.0, "count": 1})
+            for c, R in zip(fr["columns"], (RA, RB)):
+                H = c["hi"][2]
+                cn, cu = design_column(R, Ftot / 2, H, 2.0, std)
+                rows.append({"member": c["id"], "kind": "support column", "section": cn or "NONE", "length_mm": H, "util": round(cu, 2), "governing": "axial + bending",
+                             "load_kN": round(R / 1000, 2), "mass_kg": round(mass_per_m(cn) * H / 1000, 1) if cn else 0.0, "count": 1})
+                sec = sec or cn
+        elif fr["kind"] in ("pier", "cantilever", "bracket"):
+            c = fr["columns"][0]
+            H = c["hi"][2]
+            Ntot = sum(l[1] for l in fr["loads"])
+            Ftot = sum(l[2] for l in fr["loads"])
+            arm = max(fr.get("arm_mm", 300.0), 100.0) if fr["kind"] != "pier" else 0.0
+            cn, cu = design_column(Ntot, Ftot, H, 2.0, std, e=(arm + COL_NOM / 2) if fr["kind"] != "pier" else 50.0)
+            rows.append({"member": c["id"], "kind": "support column", "section": cn or "NONE", "length_mm": H, "util": round(cu, 2), "governing": "axial + bending",
+                         "load_kN": round(Ntot / 1000, 2), "mass_kg": round(mass_per_m(cn) * H / 1000, 1) if cn else 0.0, "count": 1})
+            sec = cn
+            for b, l in zip(fr["beams"], fr["loads"]):                                  # bracket arms: cantilever, checked as a simple span of 2L with 2P
+                name, u, gov, RA, RB = design_beam(2 * arm, [(arm, 2 * l[1])], std)
+                rows.append({"member": b["id"], "kind": "support beam", "section": name or "NONE", "length_mm": arm, "util": round(u, 2), "governing": gov, "load_kN": round(l[1] / 1000, 2),
+                             "mass_kg": round(mass_per_m(name) * arm / 1000, 1) if name else 0.0, "count": 1})
+        for sp in prj.supports:
+            if sp.steel_member == fr["id"]:
+                sp.steel_section, sp.steel_util = sec or "NONE", 0.0
     # ---- platforms: deck beams (live load) and columns
     for p in prj.platforms:
         (x0, y0, z0), (x1, y1, z1) = p["deck"]

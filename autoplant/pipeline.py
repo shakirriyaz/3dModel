@@ -64,6 +64,8 @@ def build_model(prj: Project, standard: str | None = None, keep: dict | None = N
     from . import structure
     from .design import steel as steel_design
     structure.generate(prj, routes, std, prj._stems)
+    from . import support_steel
+    support_steel.generate(prj, routes, std)
     prj._steel = steel_design.design(prj, routes, std)
     report = qc.run_qc(prj, routes, std)
     return std, routes, report

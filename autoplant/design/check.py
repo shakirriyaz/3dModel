@@ -160,6 +160,11 @@ def steel_check(prj: Project, std: Profile) -> list[QCItem]:
         wide = max(cols, key=lambda r: steel.depth(r["section"]))
         if steel.depth(wide["section"]) > rackmod.COL + 1e-6:
             add("rack_steel_size", "warning", "rack", f"the rack columns in the 3D model are {rackmod.COL:.0f} mm (nominal); the loads need up to {wide['section']} ({wide['member']}) - the geometry is not resized")
+    sc = [r for r in rows if r["kind"] in ("support beam", "support column") and r["section"] != "NONE"]
+    if sc:
+        big = max(sc, key=lambda r: steel.depth(r["section"]))
+        if steel.depth(big["section"]) > 300.0 + 1e-6:
+            add("rack_steel_size", "warning", "support steel", f"support steel is modelled at nominal 300 mm columns / 250 mm beams; the loads need up to {big['section']} ({big['member']}) - the geometry is not resized")
     return items
 
 
