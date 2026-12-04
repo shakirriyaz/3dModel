@@ -178,10 +178,13 @@ def _beam_xs(prj: Project) -> list[float]:
     return [r.x0 + k * r.bay for k in range(nb + 1)]
 
 
-def _on_beam(prj: Project, x: float, z: float) -> bool:
-    """True when a rack beam (regular bay or an added intermediate one at tier z) stands under x."""
+BRACKET_MAX_MM = 600.0     # a support this close to an added beam is carried by a short bracket from it instead of getting its own beam
+
+
+def _on_beam(prj: Project, x: float, z: float, reach: float = 1.0) -> bool:
+    """True when a rack beam (regular bay, or an added intermediate one at tier z within `reach`) stands under x."""
     return (any(abs(x - bx) < 1.0 for bx in _beam_xs(prj))
-            or any(abs(x - bx) < 1.0 and abs(z - bz) < 1.0 for bx, bz in prj.rack.extra_beams))
+            or any(abs(x - bx) < reach and abs(z - bz) < 1.0 for bx, bz in prj.rack.extra_beams))
 
 
 def _rack_xleg(prj: Project, run: Run, s: float) -> Optional[float]:
@@ -501,10 +504,12 @@ def _finalize_line(prj: Project, ln, rt: Route, std: Profile, run: "Run", S: lis
         vload = valve_load[idx]
         pos = point_at(run.pts, run.cum, s)
         tier = _on_rack_leg(prj, run, s)
-        added_beam = False
+        added_beam = bracket = False
         if tier is not None:
             mounting, h = "rack_beam", max(run.dm.r * 0 + (400.0 - run.dm.r), 100.0)
-            if not _on_beam(prj, pos[0], tier):
+            if not _on_beam(prj, pos[0], tier) and _on_beam(prj, pos[0], tier, BRACKET_MAX_MM):
+                bracket = True                                     # next to an added beam: bracket from it, no second beam
+            elif not _on_beam(prj, pos[0], tier):
                 prj.rack.extra_beams = list(prj.rack.extra_beams) + [(round(pos[0], 1), tier)]   # between two beams: add an intermediate rack beam
                 added_beam = True
         elif run.vertical(s):
@@ -526,6 +531,9 @@ def _finalize_line(prj: Project, ln, rt: Route, std: Profile, run: "Run", S: lis
         if added_beam:
             beam_note = f"INTERMEDIATE RACK BEAM ADDED at x={pos[0]:.0f} (rack bay {prj.rack.bay:.0f} mm is too long for this line; carried by the rack stringers)"
             sup.note = f"{sup.note} | {beam_note}" if sup.note else beam_note
+        if bracket:
+            note = "BRACKET from the adjacent added rack beam (short outstand, no second beam)"
+            sup.note = f"{sup.note} | {note}" if sup.note else note
         out.append(sup)
     return out
 
@@ -665,7 +673,7 @@ def check(prj: Project, routes: dict[str, Route], std: Profile) -> list[QCItem]:
             elif load_note:
                 add("support_load", "error", ln.id, f"{s.id}: {load_note}", s.pos)
             if s.kind in ("rest", "guide", "anchor", "spring", "constant") and s.mounting == "rack_beam":
-                if not _on_beam(prj, s.pos[0], s.pos[2]):
+                if not _on_beam(prj, s.pos[0], s.pos[2], BRACKET_MAX_MM):
                     add("support_structure", "error", ln.id, f"{s.id} is on the rack but not on a beam (x={s.pos[0]:.0f})", s.pos)
             if s.mounting == "needs_steel":
                 steel_needed.append(s)

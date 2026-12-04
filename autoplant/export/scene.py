@@ -122,32 +122,82 @@ function equipment(M,e){const col=hex(e.shape==='cylinder_v'||e.shape==='cylinde
  if(e.shape==='cylinder_v'||(e.kind==='column'||e.kind==='vessel_vertical')&&!e.shape){const r=Math.min(s[0],s[1])/2,h=Math.min(r*0.5,s[2]*0.2);const z0=lo[2]+h,z1=hi[2]-h;
   M.cyl([cx,cy,z0],[cx,cy,z1],r,r,col,28,false);M.head([cx,cy,z1],[0,0,1],r,h,col,28);M.head([cx,cy,z0],[0,0,-1],r,h,col,28);
   M.box([cx-r*0.9,cy-r*0.9,lo[2]-0.0],[cx+r*0.9,cy+r*0.9,lo[2]+Math.min(300,s[2]*0.03)],hex('#555e68'));
+  {const mz=lo[2]+Math.min(s[2]*0.3,1800),mr=Math.min(300,r*0.4);M.cyl([cx,cy-r*0.98,mz],[cx,cy-r-350,mz],mr,mr,col,18,true);flange(M,[cx,cy-r-350,mz],[0,-1,0],mr*1.35,40,hex('#b9c0c9'));M.cyl([cx,cy-r-350,mz],[cx,cy-r-390,mz],mr*1.3,mr*1.3,hex('#8d96a3'),18,true);   // manway + blind flange
+   for(const a of [0.8,2.4,4.0]){const lx=cx+r*Math.cos(a),ly=cy+r*Math.sin(a);M.box([lx-60,ly-60,hi[2]-h-120],[lx+60,ly+60,hi[2]-h+60],hex('#8d96a3'));}   // lifting lugs
+   if(e.kind==='vessel_vertical'||!e.kind){const n=4;for(let k=0;k<n;k++){const a=k/n*Math.PI*2+Math.PI/4,lx=cx+r*0.8*Math.cos(a),ly=cy+r*0.8*Math.sin(a);M.box([lx-90,ly-90,lo[2]],[lx+90,ly+90,lo[2]+Math.min(300,s[2]*0.03)+10],hex('#6b7480'));}}}
   if(e.kind==='column'){for(let k=1;k<4;k++){const z=lo[2]+s[2]*k/4;M.cyl([cx,cy,z-30],[cx,cy,z+30],r*1.03,r*1.03,hex('#7f8c99'),28,false);}}
   return;}
  if(e.shape==='cylinder_h'||e.kind==='vessel_horizontal'||e.kind==='exchanger'){const alongX=s[0]>=s[1];const L=alongX?s[0]:s[1],D=alongX?Math.min(s[1],s[2]):Math.min(s[0],s[2]);const r=Math.min(D/2,s[2]/2);const h=Math.min(r*0.5,L*0.12);
   const ax=alongX?[1,0,0]:[0,1,0];const zc=lo[2]+s[2]-r;const c0=alongX?[lo[0]+h,cy,zc]:[cx,lo[1]+h,zc],c1=alongX?[hi[0]-h,cy,zc]:[cx,hi[1]-h,zc];
   M.cyl(c0,c1,r,r,col,28,false);M.head(c0,V3.mul(ax,-1),r,h,col,28);M.head(c1,ax,r,h,col,28);
   if(e.kind==='exchanger'){const mid=V3.mul(V3.add(c0,c1),0.5);M.cyl(V3.add(c0,V3.mul(ax,(L-2*h)*0.18)),V3.add(c0,V3.mul(ax,(L-2*h)*0.18+60)),r*1.12,r*1.12,hex('#c2692a'),28,true);}
+  {const p=V3.add(c0,V3.mul(ax,(L-2*h)*0.5)),mr=Math.min(250,r*0.35);if(e.kind!=='exchanger'){M.cyl([p[0],p[1],zc+r*0.95],[p[0],p[1],zc+r+300],mr,mr,col,16,true);flange(M,[p[0],p[1],zc+r+300],[0,0,1],mr*1.35,36,hex('#b9c0c9'));M.cyl([p[0],p[1],zc+r+300],[p[0],p[1],zc+r+340],mr*1.3,mr*1.3,hex('#8d96a3'),16,true);}
+   else{const q=V3.add(c0,V3.mul(ax,(L-2*h)*0.7));M.cyl([q[0],q[1],zc+r*0.95],[q[0],q[1],zc+r+160],70,70,col,10,true);flange(M,[q[0],q[1],zc+r+160],[0,0,1],110,26,hex('#b9c0c9'));
+    for(const f of [0.06,0.94]){const w=V3.add(c0,V3.mul(ax,(L-2*h)*f));M.cyl([w[0],w[1],zc-r],[w[0],w[1],zc+r*0.2],0,0,col,4,false);}}}
   for(const f of [0.2,0.8]){const p=V3.add(c0,V3.mul(ax,(L-2*h)*f));M.box(alongX?[p[0]-120,cy-r*0.6,lo[2]]:[cx-r*0.6,p[1]-120,lo[2]],alongX?[p[0]+120,cy+r*0.6,zc-r*0.6]:[cx+r*0.6,p[1]+120,zc-r*0.6],hex('#555e68'));}
   return;}
  if(e.kind==='pump'){const alongX=s[0]>=s[1];const bh=Math.min(200,s[2]*0.15);M.box(lo,[hi[0],hi[1],lo[2]+bh],hex('#4b5560'));
   const r=Math.min(s[2]*0.3,(alongX?s[1]:s[0])*0.3);const zc=lo[2]+bh+r*1.05;const L=alongX?s[0]:s[1];
   const a=alongX?[lo[0]+L*0.05,cy,zc]:[cx,lo[1]+L*0.05,zc],b=alongX?[lo[0]+L*0.35,cy,zc]:[cx,lo[1]+L*0.35,zc],m1=alongX?[lo[0]+L*0.95,cy,zc]:[cx,lo[1]+L*0.95,zc];
   M.cyl(a,b,r*1.25,r*1.25,col,24,true);M.cyl(b,m1,r*0.95,r*0.95,hex('#5a9bd8'),24,true);
-  M.cyl([b[0],b[1],zc],[b[0],b[1],zc+r*1.5],r*0.45,r*0.45,hex('#8fb8e0'),16,true);return;}
+  M.cyl([b[0],b[1],zc],[b[0],b[1],zc+r*1.5],r*0.45,r*0.45,hex('#8fb8e0'),16,true);
+  const lp=(u,v,t)=>[u[0]+(v[0]-u[0])*t,u[1]+(v[1]-u[1])*t,u[2]+(v[2]-u[2])*t];
+  M.cyl(lp(b,m1,0.0),lp(b,m1,0.13),r*1.08,r*1.08,hex('#d4a82a'),20,true);                       // coupling guard
+  M.cyl(lp(b,m1,0.84),m1,r*1.0,r*0.8,hex('#4d78a8'),20,true);                                    // fan cowl
+  const tb=lp(b,m1,0.55);M.box([tb[0]-r*0.35,tb[1]-r*0.35,zc+r*0.9],[tb[0]+r*0.35,tb[1]+r*0.35,zc+r*1.35],hex('#2f5f8f'));   // terminal box
+  for(const f of [0.1,0.9])for(const sg of [-1,1]){const q=alongX?[lo[0]+L*f,cy+sg*(s[1]*0.42),lo[2]+bh]:[cx+sg*(s[0]*0.42),lo[1]+L*f,lo[2]+bh];M.cyl(q,[q[0],q[1],q[2]+bh*0.4],18,18,hex('#9aa4b0'),8,true);}   // hold-down bolts
+  return;}
  M.box(lo,hi,col);}
+
+// ---- platform parts: handrails with posts/bars/toe board, stairs with stringers/treads, caged ladders
+function handrail(M,lo,hi){const dx=hi[0]-lo[0],dy=hi[1]-lo[1],ax=dx>=dy,L=ax?dx:dy,z0=lo[2],z1=hi[2],H=z1-z0;const cc=ax?(lo[1]+hi[1])/2:(lo[0]+hi[0])/2,c0=ax?lo[0]:lo[1];
+ const P=(t,z)=>ax?[c0+t,cc,z]:[cc,c0+t,z];const steel=hex('#c9ced6'),n=Math.max(1,Math.ceil(L/1200));
+ for(let k=0;k<=n;k++){const t=L*k/n;M.box(ax?[P(t,z0)[0]-20,cc-20,z0]:[cc-20,P(t,z0)[1]-20,z0],ax?[P(t,z0)[0]+20,cc+20,z1]:[cc+20,P(t,z0)[1]+20,z1],steel);}
+ M.cyl(P(0,z1-20),P(L,z1-20),22,22,steel,8,true);M.cyl(P(0,z0+H*0.5),P(L,z0+H*0.5),18,18,steel,8,true);
+ M.box(ax?[c0,cc-5,z0]:[cc-5,c0,z0],ax?[c0+L,cc+5,z0+150]:[cc+5,c0+L,z0+150],hex('#8d96a3'));}
+function accessDir(pl,a){const side=a.side||'-y';return {'-y':[0,1],'+y':[0,-1],'-x':[1,0],'+x':[-1,0]}[side]||[0,1];}   // unit vector from the foot of the access toward the platform
+function stair(M,a,pl){const lo=a.lo,hi=a.hi,d=accessDir(pl,a),H=a.height,run=d[0]!==0,L=run?hi[0]-lo[0]:hi[1]-lo[1],W=run?hi[1]-lo[1]:hi[0]-lo[0];
+ const base=run?(d[0]>0?lo[0]:hi[0]):(d[1]>0?lo[1]:hi[1]);const sgn=run?d[0]:d[1];const mid=run?(lo[1]+hi[1])/2:(lo[0]+hi[0])/2;
+ const Pt=(t,z,w)=>run?[base+sgn*t,mid+w,z]:[mid+w,base+sgn*t,z];const N=Math.max(2,Math.round(H/190)),col=hex('#aab3bf'),tr=hex('#8d96a3');
+ for(const w of [-W/2+30,W/2-30]){M.cyl(Pt(0,0,w),Pt(L,H-40,w),42,42,col,8,true);M.cyl(Pt(0,1000,w),Pt(L,H+1000-40,w),20,20,col,8,true);for(let k=1;k<N;k+=3)M.cyl(Pt(L*k/N,H*k/N,w),Pt(L*k/N,H*k/N+1000,w),16,16,col,6,true);}
+ for(let k=1;k<=N;k++){const t0=L*(k-1)/N,t1=L*k/N,z=H*k/N;const A=Pt(t0,z,-W/2+30),B=Pt(t1,z-40,W/2-30);
+  M.box([Math.min(A[0],B[0]),Math.min(A[1],B[1]),z-40],[Math.max(A[0],B[0]),Math.max(A[1],B[1]),z],tr);}}
+function ladder(M,a,pl){const lo=a.lo,hi=a.hi,H=a.height,ax=(hi[0]-lo[0])>=(hi[1]-lo[1]);const cx=(lo[0]+hi[0])/2,cy=(lo[1]+hi[1])/2,W=ax?hi[0]-lo[0]:hi[1]-lo[1],steel=hex('#c9ced6');
+ const P=(w,z,o)=>ax?[cx+w,cy+(o||0),z]:[cx+(o||0),cy+w,z];
+ for(const w of [-W/2+40,W/2-40])M.cyl(P(w,0),P(w,H+1000),25,25,steel,8,true);
+ for(let z=300;z<H;z+=300)M.cyl(P(-W/2+40,z),P(W/2-40,z),14,14,steel,6,true);
+ if(H>2300){for(let z=2300;z<H+900;z+=700)M.cyl(P(0,z,-40),P(0,z+18,-40),Math.max(W,400)*0.62,Math.max(W,400)*0.62,hex('#9aa4b0'),20,false);
+  for(const w of [-W*0.42,0,W*0.42])M.cyl(P(w,2300,-40-W*0.5),P(w,H+900,-40-W*0.5),12,12,hex('#9aa4b0'),6,true);}}
+function steelPart(M,e){const id=e.id,lo=e.lo,hi=e.hi;
+ const pm=/^(PL-\d+)-(RAIL\d+|DECK|STAIR|LADDER)$/.exec(id);
+ if(pm){const pl=(D.platforms||[]).find(p=>p.id===pm[1]);
+  if(pm[2].startsWith('RAIL')){handrail(M,lo,hi);return;}
+  if(pm[2]==='DECK'){M.box(lo,hi,hex('#9aa5b4'));return;}
+  if(pm[2]==='STAIR'&&pl&&pl.access){stair(M,pl.access,pl);return;}
+  if(pm[2]==='LADDER'&&pl&&pl.access){ladder(M,pl.access,pl);return;}}
+ M.box(lo,hi,hex(/^RK-X/.test(id)?'#8a96ac':'#74829a'));}
+const SD={'up':[0,0,1],'down':[0,0,-1],'+x':[1,0,0],'-x':[-1,0,0],'+y':[0,1,0],'-y':[0,-1,0]};
+function flange(M,c,d,r,th,col){M.cyl(V3.sub(c,V3.mul(d,th/2)),V3.add(c,V3.mul(d,th/2)),r,r,col,18,true);}
+function branch(M,v,l){const p=v.pos,up=v.kind!=='drain'&&(v.tap_z==null||v.tap_z>=p[2]),dz=up?1:-1,rr=Math.max(14,(v.nps||0.75)*25.4/2),top=(v.tap_z==null?p[2]+l.r+150*dz:v.tap_z)+dz*150,col=hex('#cfd5dc');
+ M.cyl([p[0],p[1],p[2]],[p[0],p[1],top],rr,rr,col,10,true);M.cyl([p[0],p[1],top-dz*60],[p[0],p[1],top-dz*140],rr*1.2,rr*2.2,hex('#d9553f'),10,true);M.cyl([p[0],p[1],top-dz*140],[p[0],p[1],top-dz*220],rr*2.2,rr*1.2,hex('#d9553f'),10,true);
+ flange(M,[p[0],p[1],top],[0,0,dz],rr*2.1,18,col);M.cyl([p[0],p[1],top],[p[0],p[1],top+dz*30],rr*1.7,rr*1.7,hex('#9aa4b0'),12,true);}
 function build(){const M=new Mesh(),T=[];
  D.equipment.forEach(e=>{equipment(M,e);T.push([[(e.lo[0]+e.hi[0])/2,(e.lo[1]+e.hi[1])/2,e.hi[2]+250],e.id]);
   e.nozzles.forEach(n=>{const d={'+x':[1,0,0],'-x':[-1,0,0],'+y':[0,1,0],'-y':[0,-1,0],'+z':[0,0,1],'-z':[0,0,-1]}[n.d]||[0,0,1];const r=Math.max(40,(n.nps||4)*25.4/2*1.15);
-   M.cyl(V3.sub(n.p,V3.mul(d,40)),V3.add(n.p,V3.mul(d,60)),r,r,hex('#d9dee5'),14,true);});});
- (D.steel||[]).forEach(e=>M.box(e.lo,e.hi,hex('#74829a')));
+   M.cyl(V3.sub(n.p,V3.mul(d,40)),V3.add(n.p,V3.mul(d,60)),r,r,hex('#d9dee5'),14,true);flange(M,V3.add(n.p,V3.mul(d,70)),d,r*1.45,28,hex('#b9c0c9'));});});
+ (D.steel||[]).forEach(e=>steelPart(M,e));
  D.lines.forEach((l,i)=>{const col=hex(colors[i%8]);const P=l.points;
   for(let k=0;k<P.length-1;k++){if(V3.len(V3.sub(P[k+1],P[k]))>0.5)M.cyl(P[k],P[k+1],l.r,l.r,col,14,true);if(l.insulation&&V3.len(V3.sub(P[k+1],P[k]))>0.5)M.cyl(P[k],P[k+1],l.r+l.insulation,l.r+l.insulation,col.map(x=>x*0.55+0.3),14,true);}
   for(let k=1;k<P.length-1;k++)M.sphere(P[k],l.r*1.0,col,10);
-  l.valves.forEach(v=>{const c=v[1];let best=null,bd=1e18;for(let k=0;k<P.length-1;k++){const a=P[k],b=P[k+1],ab=V3.sub(b,a),L2=V3.dot(ab,ab)||1;let t=Math.max(0,Math.min(1,V3.dot(V3.sub(c,a),ab)/L2));const q=V3.add(a,V3.mul(ab,t)),dd=V3.len(V3.sub(q,c));if(dd<bd){bd=dd;best=ab;}}
+  l.valves.forEach((v,vi)=>{const c=v[1];let best=null,bd=1e18;for(let k=0;k<P.length-1;k++){const a=P[k],b=P[k+1],ab=V3.sub(b,a),L2=V3.dot(ab,ab)||1;let t=Math.max(0,Math.min(1,V3.dot(V3.sub(c,a),ab)/L2));const q=V3.add(a,V3.mul(ab,t)),dd=V3.len(V3.sub(q,c));if(dd<bd){bd=dd;best=ab;}}
    const d=V3.norm(best||[1,0,0]),r=l.r,vc=hex(/check/.test(v[0])?'#e6c04a':/ball|plug/.test(v[0])?'#d9553f':'#e8b020');
    M.cyl(V3.sub(c,V3.mul(d,r*2.2)),c,r*0.9,r*1.9,vc,16,true);M.cyl(c,V3.add(c,V3.mul(d,r*2.2)),r*1.9,r*0.9,vc,16,true);
-   if(!/check/.test(v[0])){const up=[0,0,1];M.cyl(c,V3.add(c,V3.mul(up,r*3.6)),r*0.28,r*0.28,hex('#444'),8,true);M.cyl(V3.add(c,V3.mul(up,r*3.5)),V3.add(c,V3.mul(up,r*3.7)),r*1.8,r*1.8,hex('#c33'),18,true);}});
+   for(const sg of [-1,1])flange(M,V3.add(c,V3.mul(d,sg*r*2.25)),d,r*1.75,Math.max(18,r*0.28),hex('#b9c0c9'));
+   if(!/check/.test(v[0])){const sd=SD[(l.valve_stems||[])[vi]]||SD.up,SL=250+35*(l.nps||4),hw=Math.max(90,r*1.8);
+    M.cyl(c,V3.add(c,V3.mul(sd,SL)),r*0.28,r*0.28,hex('#444'),8,true);M.cyl(V3.add(c,V3.mul(sd,SL-14)),V3.add(c,V3.mul(sd,SL+14)),hw,hw,hex('#c33'),18,true);
+    M.cyl(V3.add(c,V3.mul(sd,r*1.4)),V3.add(c,V3.mul(sd,r*2.4)),r*0.9,r*0.55,vc,12,true);}});
+  [P[0],P[P.length-1]].forEach((q,k)=>{const a=k?P[P.length-2]:P[1],dd=V3.norm(V3.sub(q,a));flange(M,V3.sub(q,V3.mul(dd,40)),dd,l.r*1.7,Math.max(18,l.r*0.3),hex('#b9c0c9'));});
+  (l.vents_drains||[]).forEach(v=>branch(M,v,l));
  });
  const SC={rest:'#7ddc7d',guide:'#ffd54f',anchor:'#ff6b6b',riser_guide:'#4dd0e1',hanger:'#ce93d8',spring:'#66bb6a',constant:'#26a69a',snubber:'#ec407a'};
  const S=new Mesh();(D.supports||[]).forEach(s=>{const c=hex(SC[s.kind]||'#7ddc7d');if(s.h>0&&(s.mounting==='stanchion'||s.mounting==='rack_beam'))S.cyl([s.p[0],s.p[1],s.p[2]-s.h],s.p,45,45,hex('#8791a0'),8,true);

@@ -361,3 +361,14 @@ def test_support_between_bays_gets_an_intermediate_rack_beam(rackplant):
     assert not sup._on_beam(prj, r.x0 + r.bay / 2, rackmod.tier_z(prj)[1])     # per tier
     names = [n for n, *_ in rackmod.boxes(prj)]
     assert any(n.startswith("RK-X01T1") for n in names)
+
+
+def test_support_next_to_an_added_beam_uses_a_bracket_not_a_second_beam(rackplant):
+    from autoplant import rack as rackmod
+    prj, routes, rep = rackplant
+    z = rackmod.tier_z(prj)[0]
+    x = prj.rack.x0 + prj.rack.bay / 2
+    prj.rack.extra_beams = [(x, z)]
+    assert not sup._on_beam(prj, x + 400.0, z)
+    assert sup._on_beam(prj, x + 400.0, z, sup.BRACKET_MAX_MM)
+    assert not sup._on_beam(prj, x + 900.0, z, sup.BRACKET_MAX_MM)

@@ -104,6 +104,7 @@ def design(prj, routes, std):
     col_n: dict = {}
     col_h: dict = {}
     if prj.rack.active:
+        from ..supports import BRACKET_MAX_MM
         r = prj.rack
         tz = rackmod.tier_z(prj)
         nb = int(round((r.x1 - r.x0) / r.bay))
@@ -118,7 +119,7 @@ def design(prj, routes, std):
             t = min(range(len(tz)), key=lambda i: abs(tz[i] - s.pos[2]))
             k = int(round((s.pos[0] - r.x0) / r.bay))
             if abs(r.x0 + k * r.bay - s.pos[0]) > 1.0:                         # an added intermediate beam
-                n = next((n for n, (bx, bz) in enumerate(r.extra_beams) if abs(bx - s.pos[0]) < 1.0 and abs(bz - tz[t]) < 1.0), None)
+                n = next((n for n, (bx, bz) in enumerate(r.extra_beams) if abs(bx - s.pos[0]) < BRACKET_MAX_MM and abs(bz - tz[t]) < 1.0), None)
                 if n is not None:
                     xloads.setdefault(n, []).append((s.pos[1] - ya, max(s.load_op_n, s.load_hydro_n)))
                 continue
