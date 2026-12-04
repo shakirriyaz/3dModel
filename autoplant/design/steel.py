@@ -110,12 +110,18 @@ def design(prj, routes, std):
         ya = r.y_center - r.width / 2
         top = tz[-1] - rackmod.BEAM_TOP_BELOW
         loads = {}
+        xloads = {}
         lat = {}
         for s in prj.supports:
             if s.mounting != "rack_beam":
                 continue
-            k = int(round((s.pos[0] - r.x0) / r.bay))
             t = min(range(len(tz)), key=lambda i: abs(tz[i] - s.pos[2]))
+            k = int(round((s.pos[0] - r.x0) / r.bay))
+            if abs(r.x0 + k * r.bay - s.pos[0]) > 1.0:                         # an added intermediate beam
+                n = next((n for n, (bx, bz) in enumerate(r.extra_beams) if abs(bx - s.pos[0]) < 1.0 and abs(bz - tz[t]) < 1.0), None)
+                if n is not None:
+                    xloads.setdefault(n, []).append((s.pos[1] - ya, max(s.load_op_n, s.load_hydro_n)))
+                continue
             loads.setdefault((k, t), []).append((s.pos[1] - ya, max(s.load_op_n, s.load_hydro_n)))
             lat[k] = lat.get(k, 0.0) + s.lateral_n
         for k in range(nb + 1):
@@ -127,6 +133,11 @@ def design(prj, routes, std):
                              "load_kN": round(tot / 1000, 1), "mass_kg": round(mass_per_m(name) * r.width / 1000, 1) if name else 0.0, "count": 1})
                 for side, R in ((0, RA), (1, RB)):
                     col_n[(k, side)] = col_n.get((k, side), 0.0) + R
+        for n, (bx, bz) in enumerate(r.extra_beams):                         # intermediate beams: simple span across the lane, reactions go to the stringers (no column design here)
+            ls = [(min(max(a, 1.0), r.width - 1.0), P) for a, P in xloads.get(n, [])]
+            name, u, gov, RA, RB = design_beam(r.width, ls, std)
+            rows.append({"member": f"RK-X{n + 1:02d}T{tz.index(bz) + 1 if bz in tz else 0}", "kind": "rack beam", "section": name or "NONE", "length_mm": r.width, "util": round(u, 2),
+                         "governing": gov, "load_kN": round(sum(P for _, P in ls) / 1000, 1), "mass_kg": round(mass_per_m(name) * r.width / 1000, 1) if name else 0.0, "count": 1})
         for (k, side), N in sorted(col_n.items()):
             Fh = lat.get(k, 0.0) / 2 + 0.005 * N
             name, u = design_column(N, Fh, top, 1.0, std)

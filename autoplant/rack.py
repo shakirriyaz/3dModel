@@ -98,4 +98,7 @@ def boxes(prj: Project) -> list[tuple[str, tuple, tuple]]:
         for t, z in enumerate(tz):
             zt = z - BEAM_TOP_BELOW
             out.append((f"RK-B{k:02d}T{t + 1}", (x - 100.0, ya, zt - BEAM_DEPTH), (x + 100.0, yb, zt)))
+    for n, (x, z) in enumerate(r.extra_beams):                 # intermediate beams added by the support generator (carried by the longitudinal stringers)
+        zt = z - BEAM_TOP_BELOW
+        out.append((f"RK-X{n + 1:02d}T{tz.index(z) + 1 if z in tz else 0}", (x - 100.0, ya, zt - BEAM_DEPTH), (x + 100.0, yb, zt)))
     return out

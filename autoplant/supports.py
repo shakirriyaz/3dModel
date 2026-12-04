@@ -178,6 +178,12 @@ def _beam_xs(prj: Project) -> list[float]:
     return [r.x0 + k * r.bay for k in range(nb + 1)]
 
 
+def _on_beam(prj: Project, x: float, z: float) -> bool:
+    """True when a rack beam (regular bay or an added intermediate one at tier z) stands under x."""
+    return (any(abs(x - bx) < 1.0 for bx in _beam_xs(prj))
+            or any(abs(x - bx) < 1.0 and abs(z - bz) < 1.0 for bx, bz in prj.rack.extra_beams))
+
+
 def _rack_xleg(prj: Project, run: Run, s: float) -> Optional[float]:
     """If s lies on a long run ALONG the rack (on a tier, inside the lane) return that tier's z (supports there stand on beams)."""
     if run.rt.note != "rack" or not prj.rack.active:
@@ -235,6 +241,8 @@ def generate(prj: Project, routes: dict[str, Route], std: Profile, only: set | N
     keep manual supports on lines flagged supports_manual."""
     if not std.supports_enabled:
         return [s for s in prj.supports if not s.auto]
+    if only is None:
+        prj.rack.extra_beams = []                                  # re-derived below from the supports that fall between two bays
     manual_by_line: dict[str, list[Support]] = {}
     snub_keep: list[Support] = []
     for sp_ in prj.supports:
@@ -493,10 +501,12 @@ def _finalize_line(prj: Project, ln, rt: Route, std: Profile, run: "Run", S: lis
         vload = valve_load[idx]
         pos = point_at(run.pts, run.cum, s)
         tier = _on_rack_leg(prj, run, s)
+        added_beam = False
         if tier is not None:
             mounting, h = "rack_beam", max(run.dm.r * 0 + (400.0 - run.dm.r), 100.0)
-            if not any(abs(pos[0] - bx) < 1.0 for bx in _beam_xs(prj)):
-                offbeam = set(offbeam) | {round(s, 1)}           # between two beams: needs an extra rack beam, never a silent 'on beam'
+            if not _on_beam(prj, pos[0], tier):
+                prj.rack.extra_beams = list(prj.rack.extra_beams) + [(round(pos[0], 1), tier)]   # between two beams: add an intermediate rack beam
+                added_beam = True
         elif run.vertical(s):
             mounting, h = "needs_steel", 0.0
         else:
@@ -505,7 +515,7 @@ def _finalize_line(prj: Project, ln, rt: Route, std: Profile, run: "Run", S: lis
             h = max(h, 0.0)
             if round(s, 1) in forced and mounting == "stanchion":
                 mounting = "needs_steel"
-        if round(s, 1) in offbeam:
+        if tier is None and round(s, 1) in offbeam:
             mounting = "needs_steel"
         V_op, V_h = wo * trib + vload, wh * trib + vload
         lat = std.friction_coefficient * max(V_op, V_h) if kd in ("guide", "anchor", "riser_guide") else 0.0
@@ -513,8 +523,8 @@ def _finalize_line(prj: Project, ln, rt: Route, std: Profile, run: "Run", S: lis
                       height=round(h, 1), load_op_n=round(V_op, 0), load_hydro_n=round(V_h, 0), lateral_n=round(lat, 0), auto=not ln.supports_manual)
         if round(s, 1) in stool:
             sup.note = "VALVE STOOL: no free pipe next to the valve(s) - support under the valve body"
-        if round(s, 1) in offbeam:
-            beam_note = f"ADD INTERMEDIATE RACK BEAM at x={pos[0]:.0f} (rack bay {prj.rack.bay:.0f} mm is too long for this line)"
+        if added_beam:
+            beam_note = f"INTERMEDIATE RACK BEAM ADDED at x={pos[0]:.0f} (rack bay {prj.rack.bay:.0f} mm is too long for this line; carried by the rack stringers)"
             sup.note = f"{sup.note} | {beam_note}" if sup.note else beam_note
         out.append(sup)
     return out
@@ -547,7 +557,7 @@ def rebuild_line(prj: Project, routes: dict, std: Profile, ln, items: list, orig
         if any(z0 < s_ < z1 for z0, z1, k, _ in run.zones if k == "valve"):
             stool.add(s_)
         if _on_rack_leg(prj, run, s_) is not None:
-            if not any(abs(point_at(run.pts, run.cum, s_)[0] - bx) < 1.0 for bx in beams):
+            if not _on_beam(prj, point_at(run.pts, run.cum, s_)[0], _on_rack_leg(prj, run, s_)):
                 offbeam.add(s_)
         else:
             pos = point_at(run.pts, run.cum, s_)
@@ -655,7 +665,7 @@ def check(prj: Project, routes: dict[str, Route], std: Profile) -> list[QCItem]:
             elif load_note:
                 add("support_load", "error", ln.id, f"{s.id}: {load_note}", s.pos)
             if s.kind in ("rest", "guide", "anchor", "spring", "constant") and s.mounting == "rack_beam":
-                if not any(abs(s.pos[0] - bx) < 1.0 for bx in beams):
+                if not _on_beam(prj, s.pos[0], s.pos[2]):
                     add("support_structure", "error", ln.id, f"{s.id} is on the rack but not on a beam (x={s.pos[0]:.0f})", s.pos)
             if s.mounting == "needs_steel":
                 steel_needed.append(s)

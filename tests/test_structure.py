@@ -140,7 +140,7 @@ def test_rack_steel_stanchions_and_schedule_in_a_built_model():
     kinds = {r["kind"] for r in rows}
     assert {"rack beam", "rack column", "stanchion"} <= kinds
     nb = int(round((prj.rack.x1 - prj.rack.x0) / prj.rack.bay))
-    assert sum(1 for r in rows if r["kind"] == "rack beam") == (nb + 1) * prj.rack.tiers and sum(1 for r in rows if r["kind"] == "rack column") == 2 * (nb + 1)
+    assert sum(1 for r in rows if r["kind"] == "rack beam" and r["member"].startswith("RK-B")) == (nb + 1) * prj.rack.tiers and sum(1 for r in rows if r["member"].startswith("RK-X")) == len(prj.rack.extra_beams) and sum(1 for r in rows if r["kind"] == "rack column") == 2 * (nb + 1)
     assert all(r["util"] <= 1.0 for r in rows) and all(r["section"] != "NONE" for r in rows)
     st = [s for s in prj.supports if s.mounting == "stanchion" and s.height > 150]
     assert st and all(s.steel_section.startswith("HEB") and 0 <= s.steel_util <= 1.0 for s in st)

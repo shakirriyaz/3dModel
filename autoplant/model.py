@@ -92,6 +92,7 @@ class RackSpec(BaseModel):
     active: bool = False
     x0: float = 0.0
     x1: float = 0.0
+    extra_beams: list[tuple[float, float]] = []   # (x, tier z) intermediate beams added where a support falls between two bays
 
 
 class Support(BaseModel):

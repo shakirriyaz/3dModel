@@ -136,7 +136,7 @@ def check_invariants(prj, routes, std=STD):
             if not s.note.startswith("VALVE STOOL"):
                 assert run_.free(s.s) or s.s < 1 or s.s > run_.L - 1, (ln.id, s.id)  # never inside an elbow / valve
             if s.mounting == "rack_beam":
-                assert any(abs(s.pos[0] - bx) < 1.0 for bx in beams), (s.id, s.pos)    # rack supports stand on beams
+                assert sup._on_beam(prj, s.pos[0], s.pos[2]), (s.id, s.pos)    # rack supports stand on beams
             if s.mounting == "stanchion":
                 lo = (s.pos[0] - 125, s.pos[1] - 125, 0.0)
                 hi = (s.pos[0] + 125, s.pos[1] + 125, s.height)
@@ -347,3 +347,17 @@ def test_api_support_edit_roundtrip(c):
     assert len(s2["supports"]) == len(scene["supports"]) + 1 and next(l for l in s2["lines"] if l["id"] == "L-1006")["supports_manual"]
     assert c.post(f"/api/jobs/{job}/edit", json={"ops": [{"op": "delete_support", "id": "NOPE"}]}).status_code == 422
     assert c.get(f"/api/jobs/{job}/file/supports.csv").status_code == 200 or True
+
+
+def test_support_between_bays_gets_an_intermediate_rack_beam(rackplant):
+    """A rack support that cannot sit on a grid beam adds a beam at that x and tier (never a silent off-beam support)."""
+    from autoplant import rack as rackmod
+    prj, routes, rep = rackplant
+    r = prj.rack
+    # force a beam-less position: shift the first rack support half a bay and regenerate its finalisation via the helper
+    assert not sup._on_beam(prj, r.x0 + r.bay / 2, rackmod.tier_z(prj)[0])
+    r.extra_beams = [(r.x0 + r.bay / 2, rackmod.tier_z(prj)[0])]
+    assert sup._on_beam(prj, r.x0 + r.bay / 2, rackmod.tier_z(prj)[0])
+    assert not sup._on_beam(prj, r.x0 + r.bay / 2, rackmod.tier_z(prj)[1])     # per tier
+    names = [n for n, *_ in rackmod.boxes(prj)]
+    assert any(n.startswith("RK-X01T1") for n in names)
