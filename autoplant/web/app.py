@@ -50,12 +50,13 @@ def lists_template():
 @app.get("/api/options")
 def options():
     return {"standards": {k: {"description": v.description, "validated": v.validated} for k, v in PROFILES.items()},
+            "steel_codes": {"EN1993": "EN 1993 / EN 1992 (default)", "AISC360": "AISC 360 LRFD / ACI 318"},
             "outputs": ALL_OUTPUTS,
             "examples": sorted(p.name for p in EXAMPLES.glob("*") if p.suffix in (".json", ".xml"))}
 
 
 @app.post("/api/run")
-def run_job(file: UploadFile | None = File(None), example: str = Form(""), standard: str = Form("generic"),
+def run_job(file: UploadFile | None = File(None), example: str = Form(""), standard: str = Form("generic"), steel_code: str = Form(""),
             outputs: str = Form(",".join(ALL_OUTPUTS))):
     try:
         if file is not None and file.filename:
@@ -77,6 +78,8 @@ def run_job(file: UploadFile | None = File(None), example: str = Form(""), stand
             prj, imp = load_any(name, data)
         except (UnsupportedInput, ListImportError) as e:
             raise ValueError(str(e) + (" | " + " | ".join(e.report["errors"][:5]) if isinstance(e, ListImportError) else ""))
+        if steel_code in ("EN1993", "AISC360"):
+            prj.steel_code = steel_code
         outs = [o for o in outputs.split(",") if o in ALL_OUTPUTS]
         res = run(prj, str(jdir / "out"), outs, standard)
         from ..io_any import save_report

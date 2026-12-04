@@ -109,3 +109,82 @@ def test_bom_carries_the_detail_steel(built):
     assert any(c.startswith("BOLT-M") for c in codes) and "PLATE-S275" in codes and any(c.startswith("BRACE-") for c in codes)
     bolts = sum(r["qty"] for r in rows if r["code"].startswith("BOLT-M"))
     assert bolts == len(prj.steel_detail["bolts"])
+
+
+# ------------------------------------------------------------------ selectable governing code (EN 1993 default, AISC 360 option)
+from autoplant.design import codes as cd, steel as sdsn
+AISC = STD.model_copy(update={"steel_code": "AISC360"})
+
+
+def test_default_code_is_en1993_and_unknown_codes_are_refused():
+    assert STD.steel_code == "EN1993" and cd.code(STD) == "EN1993"
+    with pytest.raises(ValueError):
+        cd.code(STD.model_copy(update={"steel_code": "BS5950"}))
+    prj = load_project(f"{EX}/three_units_rack.json")
+    prj.steel_code = "BS5950"
+    with pytest.raises(ValueError):
+        build_model(prj)
+
+
+def test_aisc_bolt_resistances_by_hand():
+    Ab = math.pi * 20 ** 2 / 4
+    Fv, Ft = cd.bolt_resistance(20, 245.0, AISC)
+    assert Fv == pytest.approx(0.75 * 372 * Ab) and Ft == pytest.approx(0.75 * 620 * Ab)
+    Fva, Fta = cd.bolt_resistance(20, 245.0, AISC, anchor=True)
+    assert Fva == pytest.approx(0.75 * 0.45 * 400 * Ab) and Fta == pytest.approx(0.75 * 0.75 * 400 * Ab)
+    assert cd.bolt_interaction(Fv, 0.0, Fv, Ft, AISC) == pytest.approx(1.0)
+    assert cd.bolt_interaction(Fv / math.sqrt(2), Ft / math.sqrt(2), Fv, Ft, AISC) == pytest.approx(1.0)
+
+
+def test_aisc_column_curve_and_interaction_by_hand():
+    assert cd.chi(1.0, AISC) == pytest.approx(0.658)                      # Fy/Fe = 1  ->  0.658^1
+    assert cd.chi(2.0, AISC) == pytest.approx(0.877 / 4.0)                # Fy/Fe = 4 > 2.25 -> 0.877 Fe
+    A, W = 10000.0, 500e3
+    fd = 0.9 * 275.0
+    pr = 600e3 / (cd.chi(0.5, AISC) * A * fd)
+    mr = 20e6 / (W * fd)
+    assert pr >= 0.2
+    assert cd.column_utilisation(600e3, 20e6, A, W, 0.5, AISC) == pytest.approx(pr + 8 / 9 * mr)
+    light = cd.column_utilisation(60e3, 20e6, A, W, 0.5, AISC)
+    assert light == pytest.approx(60e3 / (2 * cd.chi(0.5, AISC) * A * fd) + 20e6 / (W * fd))
+
+
+def test_aisc_base_plate_bearing_and_thickness_by_hand():
+    assert cd.bearing_strength(AISC) == pytest.approx(0.65 * 0.85 * 25.0)
+    assert cd.bearing_strength(STD) == pytest.approx(0.667 * 1.5 * 25 / 1.5)
+    bp = sdt.base_plate("HEB 200", 400e3, 0.0, 0.0, AISC)
+    assert bp["L"] * bp["B"] >= 400e3 / (0.65 * 0.85 * 25.0) - 1e-6
+    c = max((bp["L"] - 200) / 2, (bp["B"] - 200) / 2)
+    p = 400e3 / (bp["L"] * bp["B"])
+    assert bp["t"] >= max(AISC.base_plate_min_thickness_mm, c * math.sqrt(2 * p / (0.9 * 275))) - 1e-6
+
+
+def test_the_two_codes_size_heavy_members_differently_and_en_default_is_unchanged():
+    # EN: N / (chi A fd) + M / (W fd), fd = 275 / 1.1 ; reproduce one column by hand
+    en = sdsn.design_column(900e3, 30e3, 4000.0, 2.0, STD)
+    ai = sdsn.design_column(900e3, 30e3, 4000.0, 2.0, AISC)
+    assert en[0] and ai[0]
+    A, I, W, h = sdsn.HEB[en[0]]
+    iz = math.sqrt(sdsn.HEB_IZ[en[0]] * 1e4 / (A * 1e2))
+    lam = (2.0 * 4000.0 / iz) / (math.pi * math.sqrt(210000.0 / 275.0))
+    M = 30e3 * 4000.0 + 900e3 * 50.0
+    Nt = 900e3 + sdsn.mass_per_m(en[0]) * 9.81 * 4000.0 / 1000.0
+    ph = 0.5 * (1 + 0.34 * (lam - 0.2) + lam * lam)
+    chi_en = min(1.0, 1.0 / (ph + math.sqrt(max(ph * ph - lam * lam, 0.0))))
+    assert en[1] == pytest.approx(Nt / (chi_en * A * 1e2 * 250.0) + M / (W * 1e3 * 250.0))
+    assert sdsn.mass_per_m(ai[0]) != sdsn.mass_per_m(en[0]) or ai[1] != en[1]
+
+
+def test_a_built_model_follows_the_selected_code():
+    out = {}
+    for code_ in ("EN1993", "AISC360"):
+        prj = load_project(f"{EX}/three_units_rack.json")
+        prj.steel_code = code_
+        std, routes, rep = build_model(prj)
+        assert std.steel_code == code_
+        assert any(i.check == "steel_design" and ("EN 1993" in i.message if code_ == "EN1993" else "AISC 360" in i.message) for i in rep.items)
+        out[code_] = prj
+    en, ai = out["EN1993"].steel_detail["connections"], out["AISC360"].steel_detail["connections"]
+    assert en and ai and all(c["util"] <= 1.0 + 1e-9 for c in en + ai)
+    key = lambda cs: [(c["member"], c["bolts"], c["util"]) for c in cs]
+    assert key(en) != key(ai)                                             # different resistances -> different bolt groups / utilisations

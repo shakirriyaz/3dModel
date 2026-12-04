@@ -131,6 +131,7 @@ class Support(BaseModel):
 class Project(BaseModel):
     name: str = "project"
     standard: str = "generic"
+    steel_code: str = ""                    # "" = the standard profile's default; "EN1993" or "AISC360" overrides it (client choice)
     grid_pitch: float = 250.0
     rack_elevation: Optional[float] = 4500.0
     max_height: float = 12000.0

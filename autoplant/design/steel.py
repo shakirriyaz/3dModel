@@ -11,6 +11,7 @@ Results are written to supports (`steel_section`, `steel_util`) and to the steel
 from __future__ import annotations
 import math
 from .. import rack as rackmod
+from . import codes as _codes
 
 # name: (area cm2, Iy cm4, Wel,y cm3, depth mm)
 IPE = {"IPE 100": (10.3, 171, 34.2, 100), "IPE 120": (13.2, 318, 53.0, 120), "IPE 140": (16.4, 541, 77.3, 140), "IPE 160": (20.1, 869, 109, 160), "IPE 180": (23.9, 1317, 146, 180),
@@ -55,7 +56,7 @@ def beam_response(L, loads, w=0.0):
 
 def design_beam(L, loads, std, w=0.0, live_fraction=1.0):
     """Lightest IPE (then HEB) that passes bending and deflection. -> (section | None, utilisation, governing)."""
-    fd = std.steel_fy_mpa / std.steel_gamma
+    fd = _codes.design_strength(std)
     M, V, RA, RB, coeff = beam_response(L, loads, w)
     best = None
     for table in (IPE, HEB):
@@ -72,14 +73,16 @@ def design_beam(L, loads, std, w=0.0, live_fraction=1.0):
     return None, max(u_m, u_d), "no listed section", RA, RB
 
 
-def chi(lam):
-    phi = 0.5 * (1 + 0.34 * (lam - 0.2) + lam * lam)
-    return min(1.0, 1.0 / (phi + math.sqrt(max(phi * phi - lam * lam, 0.0)))) if lam > 0.2 else 1.0
+def chi(lam, std=None):
+    """Column strength reduction (EN 1993 curve b by default; AISC E3 when `std.steel_code` is AISC360)."""
+    if std is None:
+        phi = 0.5 * (1 + 0.34 * (lam - 0.2) + lam * lam)
+        return min(1.0, 1.0 / (phi + math.sqrt(max(phi * phi - lam * lam, 0.0)))) if lam > 0.2 else 1.0
+    return _codes.chi(lam, std)
 
 
 def design_column(N, Fh, H, K, std, e=50.0):
     """Lightest HEB for axial N (N), horizontal top load Fh, height H (mm), effective length factor K. -> (section | None, utilisation)."""
-    fd = std.steel_fy_mpa / std.steel_gamma
     M = Fh * H / (1.0 if K >= 2.0 else 4.0) + N * e
     u = 9.9
     for name in sorted(HEB, key=mass_per_m):
@@ -89,7 +92,7 @@ def design_column(N, Fh, H, K, std, e=50.0):
         lam = (K * H / iz) / (math.pi * math.sqrt(E_MPA / std.steel_fy_mpa))
         self_w = mass_per_m(name) * G * H / 1000.0
         Nt = N + self_w
-        u = Nt / (chi(lam) * A * 1e2 * fd) + M / (W * 1e3 * fd)
+        u = _codes.column_utilisation(Nt, M, A * 1e2, W * 1e3, lam, std)
         if u <= 1.0:
             return name, u
     return None, u

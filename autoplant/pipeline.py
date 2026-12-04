@@ -27,6 +27,11 @@ def build_model(prj: Project, standard: str | None = None, keep: dict | None = N
     """keep = previously computed routes to retain (incremental re-route after an edit)."""
     prj.standard = standard or prj.standard
     std = get_profile(prj.standard)
+    if prj.steel_code:
+        from .design import codes as _codes
+        if prj.steel_code not in _codes.CODES:
+            raise ValueError(f"steel_code {prj.steel_code!r} not supported; choose one of {_codes.CODES}")
+        std = std.model_copy(update={"steel_code": prj.steel_code})
     layout.apply_templates(prj)
     layout.place_equipment(prj, std)
     layout.auto_nozzles(prj)

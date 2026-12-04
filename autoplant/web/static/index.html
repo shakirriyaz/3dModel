@@ -19,6 +19,7 @@ td,th{border-bottom:1px solid var(--bd);padding:5px 6px;text-align:left}a{color:
 <label>Input file (.json project, DEXPI .xml, .xlsx equipment+line lists, vector P&ID .pdf / .dxf)</label><input type="file" id="file" accept=".json,.xml,.xlsx,.pdf,.dxf">
 <label>…or built-in example</label><select id="ex"><option value="">(none)</option></select>
 <label>Design standard profile</label><select id="std"></select><div class="warn" id="stdw"></div>
+<label>Steel design code (supporting steel, base plates, connections)</label><select id="sc"><option value="">profile default (EN 1993)</option><option value="EN1993">EN 1993 / EN 1992</option><option value="AISC360">AISC 360 LRFD / ACI 318</option></select>
 <label>Outputs</label><div class="checks" id="outs"></div>
 <button id="go" type="submit">Run</button>
 </form>
@@ -56,7 +57,7 @@ function upd(){const p=prof[$('std').value];$('stdw').textContent=p&&!p.validate
 $('std').onchange=upd;
 $('f').onsubmit=async ev=>{ev.preventDefault();const fd=new FormData();
  if($('file').files[0])fd.append('file',$('file').files[0]);else fd.append('example',$('ex').value);
- fd.append('standard',$('std').value);fd.append('outputs',[...document.querySelectorAll('[name=o]:checked')].map(c=>c.value).join(','));
+ fd.append('standard',$('std').value);fd.append('steel_code',$('sc').value);fd.append('outputs',[...document.querySelectorAll('[name=o]:checked')].map(c=>c.value).join(','));
  $('go').disabled=true;$('res').innerHTML='<div class="card">Running…</div>';
  const r=await fetch('/api/run',{method:'POST',body:fd});const j=await r.json();$('go').disabled=false;
  if(!r.ok){$('res').innerHTML=`<div class="card bad">Error: ${j.detail}</div>`;return}

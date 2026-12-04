@@ -53,6 +53,9 @@ def run_qc(prj: Project, routes: dict[str, Route], std: Profile, stress=None) ->
 
     for note in prj.notes:
         add("input_note", "warning", "input", note)
+    if prj.rack.active or prj.support_steel or prj.platforms:
+        from .design import codes as _codes
+        add("steel_design", "warning", "steel code", f"supporting steel designed to {_codes.label(std)} - simplified checks with service loads (no load factors / combinations applied); a structural engineer must verify before fabrication")
 
     if not prj.specs and prj.lines:
         add("builtin_catalogue", "warning", "specs",

@@ -105,6 +105,7 @@ class Profile(BaseModel):
     steel_gamma: float = 1.1                         # partial factor on the yield strength (design strength fy / gamma)
     steel_deflection_limit: float = 200.0            # beam deflection <= span / limit
     # --- steel detailing: base plates, bracing, connections (PLACEHOLDER defaults; simplified hand-calc level, NOT a code check to EN 1993 / AISC 360)
+    steel_code: str = "EN1993"                       # governing steel design basis: "EN1993" or "AISC360" (autoplant.design.codes); a client choice
     steel_detail_enabled: bool = True
     concrete_fck_mpa: float = 25.0                   # pedestal / foundation concrete cylinder strength
     concrete_gamma: float = 1.5

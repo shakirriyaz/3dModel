@@ -10,6 +10,7 @@ def main(argv=None):
     ap.add_argument("input", help="project .json (neutral) or DEXPI Proteus .xml")
     ap.add_argument("-o", "--out", default="out", help="output directory")
     ap.add_argument("--standard", default=None, help=f"profile name {sorted(PROFILES)} or JSON path")
+    ap.add_argument("--steel-code", default=None, choices=["EN1993", "AISC360"], help="governing steel design basis for the supporting steel (default: the profile's, EN1993)")
     ap.add_argument("--spec", default=None, help="piping spec: folder/.zip of CSVs, .xlsx or .json (see examples/spec_sample)")
     ap.add_argument("--drawing-standard", default=None, help="drawing standard: built-in name or a JSON file (see /api/drawing-standard/template)")
     ap.add_argument("--temp", type=float, default=None, help="design temperature (C) for all lines without their own (enables the thermal case)")
@@ -45,6 +46,8 @@ def main(argv=None):
             l.design_temp_c = a.temp
         if a.pressure is not None and l.design_pressure_bar is None:
             l.design_pressure_bar = a.pressure
+    if a.steel_code:
+        prj.steel_code = a.steel_code
     if a.no_autofix:
         prj.stress_autofix = False
     if a.stress_results:

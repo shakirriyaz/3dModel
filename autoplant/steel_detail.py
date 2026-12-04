@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 from .model import Project, QCItem
 from . import rack as rackmod, pipework as pw, structure
-from .design import steel as sd
+from .design import steel as sd, codes as cd
 
 # equal angles: name, area cm2, i_min cm, leg mm
 ANGLES = [("L 50x5", 4.8, 0.97, 50), ("L 60x6", 6.91, 1.17, 60), ("L 70x7", 9.40, 1.37, 70), ("L 80x8", 12.3, 1.57, 80), ("L 100x10", 19.2, 1.96, 100),
@@ -38,16 +38,15 @@ def _box(lo, hi):
 
 
 def angle_for(T, L, std, leff_factor=1.0):
-    fd = std.steel_fy_mpa / std.steel_gamma
+    fd = cd.design_strength(std)
     for name, A, imin, leg in ANGLES:
         if T <= A * 100.0 * fd and leff_factor * L / (imin * 10.0) <= std.brace_slenderness_limit:
             return name, T / (A * 100.0 * fd), leg
     return None, 9.9, ANGLES[-1][3]
 
 
-def _bolt_cap(d, std):
-    As = BOLTS[d]
-    return 0.6 * std.bolt_fub_mpa * As / 1.25, 0.9 * std.bolt_fub_mpa * As / 1.25          # shear, tension (N)
+def _bolt_cap(d, std, anchor=False):
+    return cd.bolt_resistance(d, BOLTS[d], std, anchor)                                     # shear, tension (N), per the selected steel code
 
 
 def shear_bolts(V, std, min_n=2, sizes=(16, 20, 24)):
@@ -68,8 +67,7 @@ def base_plate(section, N, Fh, M, std, h_geo=0.0):
     """-> dict(L, B, t, nb, d, embed, util_bear, util_bolt) for a column of `section` carrying N (compression), horizontal Fh and base moment M (N mm)."""
     h = max(float(sd.depth(section)) if section and section != "NONE" else 200.0, h_geo)         # at least the drawn column footprint
     b = h
-    fcd = std.concrete_fck_mpa / std.concrete_gamma
-    fjd = std.base_plate_beta_j * 1.5 * fcd
+    fjd = cd.bearing_strength(std)
     Areq = max(N, 1.0) / fjd
     c = std.base_plate_edge_mm
     while (b + 2 * c) * (h + 2 * c) < Areq and c < 400:
@@ -77,7 +75,7 @@ def base_plate(section, N, Fh, M, std, h_geo=0.0):
     L, B = math.ceil((h + 2 * c) / 25.0) * 25.0, math.ceil((b + 2 * c) / 25.0) * 25.0
     cproj = max((L - h) / 2, (B - b) / 2)
     p_act = min(fjd, N / (L * B) + (M / (B * L * L / 6.0) if M > 0 else 0.0))                  # actual bearing pressure incl. the base moment (capped at fjd)
-    t = cproj * math.sqrt(3 * max(p_act, 0.05) * std.steel_gamma / std.steel_fy_mpa)
+    t = cd.plate_thickness(cproj, max(p_act, 0.05), std)
     t = max(std.base_plate_min_thickness_mm, math.ceil(t / 2.0) * 2.0)
     z = L - 2 * 50.0                                                       # lever between the two bolt lines
     Tt = max(0.0, M / z - N / 2)                                           # total anchor tension
@@ -85,8 +83,8 @@ def base_plate(section, N, Fh, M, std, h_geo=0.0):
     for nb in (4, 6, 8):                                                   # more anchors before a bigger bolt is not enough
         T1, V1 = Tt / (nb / 2), Fh / nb
         for d in (20, 24, 30, 36):
-            Fv, Ft = _bolt_cap(d, std)
-            u = V1 / Fv + T1 / (1.4 * Ft)
+            Fv, Ft = _bolt_cap(d, std, anchor=True)
+            u = cd.bolt_interaction(V1, T1, Fv, Ft, std)
             if u <= 1.0:
                 done = True
                 break
