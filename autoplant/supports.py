@@ -344,6 +344,13 @@ def generate(prj: Project, routes: dict[str, Route], std: Profile, only: set | N
             for vz0, vz1, *_ in [z for z in run.zones if z[2] == "valve" and z0 - 1 <= z[0] and z[1] <= z1 + 1]:
                 if not any(min(abs(x - vz0), abs(x - vz1)) <= std.valve_support_check_mm for x in S):
                     mid = (vz0 + vz1) / 2                         # no free pipe near this valve: support under the valve body (stool)
+                    if _rack_xleg(prj, run, mid) is not None:     # valve on a rack run: put the stool on a rack beam when one runs under the valve body
+                        i_ = run.leg_of(mid)
+                        a_, b_ = run.pts[i_], run.pts[i_ + 1]
+                        under = [run.cum[i_] + abs(bx - a_[0]) for bx in beams if min(a_[0], b_[0]) < bx < max(a_[0], b_[0])]
+                        under = [c for c in under if vz0 <= c <= vz1]
+                        if under:
+                            mid = min(under, key=lambda c: abs(c - mid))
                     if 1.0 < mid < run.L - 1.0:
                         S.append(mid)
                         stool.add(round(mid, 1))
@@ -488,6 +495,8 @@ def _finalize_line(prj: Project, ln, rt: Route, std: Profile, run: "Run", S: lis
         tier = _on_rack_leg(prj, run, s)
         if tier is not None:
             mounting, h = "rack_beam", max(run.dm.r * 0 + (400.0 - run.dm.r), 100.0)
+            if not any(abs(pos[0] - bx) < 1.0 for bx in _beam_xs(prj)):
+                offbeam = set(offbeam) | {round(s, 1)}           # between two beams: needs an extra rack beam, never a silent 'on beam'
         elif run.vertical(s):
             mounting, h = "needs_steel", 0.0
         else:
@@ -505,7 +514,8 @@ def _finalize_line(prj: Project, ln, rt: Route, std: Profile, run: "Run", S: lis
         if round(s, 1) in stool:
             sup.note = "VALVE STOOL: no free pipe next to the valve(s) - support under the valve body"
         if round(s, 1) in offbeam:
-            sup.note = f"ADD INTERMEDIATE RACK BEAM at x={pos[0]:.0f} (rack bay {prj.rack.bay:.0f} mm is too long for this line)"
+            beam_note = f"ADD INTERMEDIATE RACK BEAM at x={pos[0]:.0f} (rack bay {prj.rack.bay:.0f} mm is too long for this line)"
+            sup.note = f"{sup.note} | {beam_note}" if sup.note else beam_note
         out.append(sup)
     return out
 
