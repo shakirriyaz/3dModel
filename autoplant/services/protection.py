@@ -187,10 +187,19 @@ def post(prj, routes, std, space: Space, svc: dict):
         m["starter"] = f"MCC-01 / {starter}" if U < 1000 else f"MV-SWBD / {starter}"
         ef = None
         if U < 1000 and row:
-            pe = row[0] if row[0] <= 16 else row[0] / 2.0
-            r_pe = row[3] * row[0] / pe
-            zs = (230.0 / (isc_lv)) + L * (row[3] + r_pe)
-            i_f = 230.0 / zs
+            while True:                                                        # a longer / smaller cable that cannot clear the fuse is upsized
+                pe = row[0] if row[0] <= 16 else row[0] / 2.0
+                r_pe = row[3] * row[0] / pe
+                zs = (230.0 / (isc_lv)) + L * (row[3] + r_pe)
+                i_f = 230.0 / zs
+                nxt = next((r for r in el.POWER_CABLES if r[0] > row[0]), None)
+                if i_f >= 5.0 * fuse or nxt is None:
+                    break
+                row = nxt
+                c["size"], c["od_mm"], c["ampacity_a"] = f"3x{row[0]:g}+E XLPE/SWA Cu", row[2], round(row[1] * el.DERATING, 1)
+                c["upgraded_for"] = "earth-fault loop impedance"
+                c["vd_run_pct"] = round(math.sqrt(3) * I * L * (row[3] * el.COSPHI + el.X_OHM_KM * math.sqrt(1 - el.COSPHI ** 2)) / U * 100.0, 2)
+                c["vd_start_pct"] = round(math.sqrt(3) * 6.0 * I * L * (row[3] * 0.30 + el.X_OHM_KM * 0.95) / U * 100.0, 2)
             ef = {"tag": c["tag"], "zs_ohm": round(zs, 3), "fault_a": round(i_f), "need_a": round(5.0 * fuse), "ok": i_f >= 5.0 * fuse}
             out["earth_loop"].append(ef)
         out["motors"].append({"tag": m["tag"], "volt": U, "kw": m["kw"], "starter": starter, "settings": settings, "isc_ka": round(isc / 1000.0, 2), "cable": c["tag"], "cable_size": c["size"],
