@@ -332,6 +332,20 @@ def generate(prj: Project, routes: dict, std):
                 nbo, dia, u = shear_bolts(R, std, min_n=4)
                 conn("beam end plate", b["id"], f"column {c['id']}", "140x200x12", nbo, dia, R, u, "bolted arm connection")
 
+    # ------------------------------------------------------------------ short brackets from an added rack beam to a support that sits beside it
+    for s in prj.supports:
+        if s.mounting == "rack_beam" and "BRACKET from the adjacent added rack beam" in s.note and rk.active:
+            bx = min((e for e in rk.extra_beams if abs(e[1] - s.pos[2]) < 1.0), key=lambda e: abs(e[0] - s.pos[0]), default=None)
+            if bx is None:
+                continue
+            ln = next((l for l in prj.lines if l.id == s.line), None)
+            hw = max(110.0, (prj.dims(ln).r if ln else 60.0) * 1.15)
+            ztop = s.pos[2] - rackmod.BEAM_TOP_BELOW
+            x_a, x_b = (bx[0] + 100.0, s.pos[0] + hw) if s.pos[0] > bx[0] else (s.pos[0] - hw, bx[0] - 100.0)
+            d["members"].append({"id": f"{s.id}-BRK", "lo": [x_a, s.pos[1] - 60.0, ztop - 150.0], "hi": [x_b, s.pos[1] + 60.0, ztop], "kind": "support bracket", "section": "IPE 100"})
+            conn("beam end plate", f"{s.id}-BRK", "added rack beam", "100x150x12", 4, 16, max(s.load_op_n, s.load_hydro_n), max(s.load_op_n, s.load_hydro_n) / (4 * _bolt_cap(16, std)[0]),
+                 f"bracket outstand {abs(s.pos[0] - bx[0]):.0f} mm from the beam axis")
+
     # ------------------------------------------------------------------ platforms: framing under the deck, bracing between columns
     for p in prj.platforms:
         (x0, y0, z0), (x1, y1, z1) = p["deck"]

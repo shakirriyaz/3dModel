@@ -36,7 +36,7 @@ def scene_dict(prj: Project, routes: dict[str, Route], stamp: str, qc=None, bom=
               "bolts": [[b["p"][0], b["p"][1], b["p"][2], b["axis"], b["d"], b["len"]] for b in sdl.get("bolts", [])]}
     sup = [{"id": s.id, "line": s.line, "kind": s.kind, "mounting": s.mounting, "p": s.pos, "h": s.height, "s": s.s,
             "load_op": s.load_op_n, "load_hydro": s.load_hydro_n, "lateral": s.lateral_n, "code": s.code, "desc": s.description,
-            "auto": s.auto, "note": s.note, "hot": s.hot_load_n, "cold": s.cold_load_n, "rate": s.spring_rate_n_mm, "travel": s.travel_mm,
+            "auto": s.auto, "base_z": _base_z(prj, s), "note": s.note, "hot": s.hot_load_n, "cold": s.cold_load_n, "rate": s.spring_rate_n_mm, "travel": s.travel_mm,
             "axis": s.axis, "capacity": s.capacity_n, "section": s.steel_section, "util": s.steel_util} for s in prj.supports]
     st = prj._stress[0] if prj._stress is not None else None
     for l_ in lines:
@@ -76,6 +76,21 @@ def write_scene_json(prj, routes, path, stamp, qc=None, bom=None):
         json.dump(scene_dict(prj, routes, stamp, qc, bom), f)
 
 
+def _base_z(prj, s):
+    """Elevation of whatever carries the shoe (grade, rack beam top, steel top); None when it hangs from a bracket."""
+    from .. import rack as rackmod
+    if s.mounting in ("stanchion", "sleeper"):
+        return 0.0
+    if s.mounting == "rack_beam":
+        return s.pos[2] - rackmod.BEAM_TOP_BELOW
+    if s.mounting == "needs_steel" and s.steel_member:
+        fr = next((f for f in prj.support_steel if f["id"] == s.steel_member), None)
+        if fr is not None and fr["kind"] != "bracket":
+            ln = next((l for l in prj.lines if l.id == s.line), None)
+            return s.pos[2] - (prj.dims(ln).rc if ln else 60.0) - 100.0
+    return None
+
+
 def write_viewer(prj, routes, path, stamp):
     data = json.dumps(scene_dict(prj, routes, stamp))
     with open(path, "w") as f:
@@ -110,6 +125,10 @@ Mesh.prototype.cyl=function(p0,p1,r0,r1,col,n,caps){n=n||20;const [a,u,w]=basis(
   const A=ring(p0,r0,k),B=ring(p0,r0,k+1),C=ring(p1,r1,k+1),Dd=ring(p1,r1,k);
   for(const [v,nn] of [[A,n0],[B,n1],[C,n1],[A,n0],[C,n1],[Dd,n0]]){this.p.push(v[0],v[1],v[2]);this.n.push(nn[0],nn[1],nn[2]);this.c.push(col[0],col[1],col[2]);}
   if(caps){if(r0>0)this.tri(p0,B,A,col,V3.mul(a,-1));if(r1>0)this.tri(p1,Dd,C,col,a);}}};
+// tube along a planar path P (array of points), plane normal ax: smooth rings, no gaps at bends
+Mesh.prototype.sweep=function(P,r,col,n,ax){const R=[];for(let i=0;i<P.length;i++){const t=V3.norm(i===0?V3.sub(P[1],P[0]):i===P.length-1?V3.sub(P[i],P[i-1]):V3.sub(P[i+1],P[i-1]));const w=V3.norm(V3.cross(t,ax));
+ const ring=[];for(let k=0;k<=n;k++){const a=k/n*Math.PI*2,d=V3.add(V3.mul(ax,Math.cos(a)),V3.mul(w,Math.sin(a)));ring.push([V3.add(P[i],V3.mul(d,r)),d]);}R.push(ring);}
+ for(let i=0;i<R.length-1;i++)for(let k=0;k<n;k++){const A=R[i][k],B=R[i][k+1],C=R[i+1][k+1],E=R[i+1][k];for(const q of [[A,B,C],[A,C,E]])for(const v of q){this.p.push(v[0][0],v[0][1],v[0][2]);this.n.push(v[1][0],v[1][1],v[1][2]);this.c.push(col[0],col[1],col[2]);}}};
 Mesh.prototype.box=function(lo,hi,col){const c=i=>[i&1?hi[0]:lo[0],i&2?hi[1]:lo[1],i&4?hi[2]:lo[2]];
  const F=[[[0,2,3,1],[0,0,-1]],[[4,5,7,6],[0,0,1]],[[0,1,5,4],[0,-1,0]],[[2,6,7,3],[0,1,0]],[[0,4,6,2],[-1,0,0]],[[1,3,7,5],[1,0,0]]];
  for(const [f,n] of F)this.quad(c(f[0]),c(f[1]),c(f[2]),c(f[3]),col,n);};
@@ -192,8 +211,14 @@ function build(){const M=new Mesh(),T=[],Dm=new Mesh();
    M.cyl(V3.sub(n.p,V3.mul(d,40)),V3.add(n.p,V3.mul(d,60)),r,r,hex('#d9dee5'),14,true);flange(M,V3.add(n.p,V3.mul(d,70)),d,r*1.45,28,hex('#b9c0c9'));});});
  (D.steel||[]).forEach(e=>steelPart(M,e));
  D.lines.forEach((l,i)=>{const col=hex(colors[i%8]);const P=l.points;
-  for(let k=0;k<P.length-1;k++){if(V3.len(V3.sub(P[k+1],P[k]))>0.5)M.cyl(P[k],P[k+1],l.r,l.r,col,14,true);if(l.insulation&&V3.len(V3.sub(P[k+1],P[k]))>0.5)M.cyl(P[k],P[k+1],l.r+l.insulation,l.r+l.insulation,col.map(x=>x*0.55+0.3),14,true);}
-  for(let k=1;k<P.length-1;k++)M.sphere(P[k],l.r*1.0,col,10);
+  {const tk=l.takeoff||l.r*3,n=P.length-1,ins=l.insulation?col.map(x=>x*0.55+0.3):null;
+   for(let k=0;k<n;k++){const a=P[k],b=P[k+1],d=V3.norm(V3.sub(b,a)),s0=k>0?tk:0,s1=k<n-1?tk:0,A=V3.add(a,V3.mul(d,s0)),B=V3.sub(b,V3.mul(d,s1));
+    if(V3.len(V3.sub(B,A))>0.5&&V3.dot(V3.sub(B,A),d)>0){M.cyl(A,B,l.r,l.r,col,16,true);if(ins)M.cyl(A,B,l.r+l.insulation,l.r+l.insulation,ins,16,true);}}
+   for(let k=1;k<n;k++){const u=V3.norm(V3.sub(P[k],P[k-1])),v=V3.norm(V3.sub(P[k+1],P[k])),ax=V3.cross(u,v);if(V3.len(ax)<1e-6){M.sphere(P[k],l.r,col,10);continue;}
+    const axn=V3.norm(ax),c0=V3.add(V3.sub(P[k],V3.mul(u,tk)),V3.mul(v,tk)),arc=[];
+    for(let j=0;j<=14;j++){const th=j/14*Math.PI/2;arc.push(V3.add(c0,V3.add(V3.mul(v,-tk*Math.cos(th)),V3.mul(u,tk*Math.sin(th)))));}
+    M.sweep(arc,l.r,col,16,axn);if(ins)M.sweep(arc,l.r+l.insulation,ins,16,axn);}}
+
   l.valves.forEach((v,vi)=>{const c=v[1];let best=null,bd=1e18;for(let k=0;k<P.length-1;k++){const a=P[k],b=P[k+1],ab=V3.sub(b,a),L2=V3.dot(ab,ab)||1;let t=Math.max(0,Math.min(1,V3.dot(V3.sub(c,a),ab)/L2));const q=V3.add(a,V3.mul(ab,t)),dd=V3.len(V3.sub(q,c));if(dd<bd){bd=dd;best=ab;}}
    const d=V3.norm(best||[1,0,0]),r=l.r,vc=hex(/check/.test(v[0])?'#e6c04a':/ball|plug/.test(v[0])?'#d9553f':'#e8b020');
    M.cyl(V3.sub(c,V3.mul(d,r*2.2)),c,r*0.9,r*1.9,vc,16,true);M.cyl(c,V3.add(c,V3.mul(d,r*2.2)),r*1.9,r*0.9,vc,16,true);
@@ -205,8 +230,9 @@ function build(){const M=new Mesh(),T=[],Dm=new Mesh();
   (l.vents_drains||[]).forEach(v=>branch(M,v,l));
  });
  const SC={rest:'#7ddc7d',guide:'#ffd54f',anchor:'#ff6b6b',riser_guide:'#4dd0e1',hanger:'#ce93d8',spring:'#66bb6a',constant:'#26a69a',snubber:'#ec407a'};
- const S=new Mesh();(D.supports||[]).forEach(s=>{const c=hex(SC[s.kind]||'#7ddc7d');if(s.h>0&&(s.mounting==='stanchion'||s.mounting==='rack_beam'))S.cyl([s.p[0],s.p[1],s.p[2]-s.h],s.p,45,45,hex('#8791a0'),8,true);
-  const L=D.lines.find(x=>x.id===s.line),pr=L?L.r:60,hw=Math.max(110,pr*1.15);S.box([s.p[0]-hw,s.p[1]-hw,s.p[2]-pr-100],[s.p[0]+hw,s.p[1]+hw,s.p[2]-pr],c);});
+ const S=new Mesh();(D.supports||[]).forEach(s=>{const c=hex(SC[s.kind]||'#7ddc7d');
+  const L=D.lines.find(x=>x.id===s.line),pr=L?L.r:60,hw=Math.max(110,pr*1.15);const sb=s.p[2]-pr-100;S.box([s.p[0]-hw,s.p[1]-hw,sb],[s.p[0]+hw,s.p[1]+hw,s.p[2]-pr],c);
+  if(s.base_z!=null&&sb-s.base_z>1){const q=s.mounting==='stanchion'?125:55;S.box([s.p[0]-q,s.p[1]-q,s.base_z],[s.p[0]+q,s.p[1]+q,sb],hex('#8791a0'));}});
   const DT=D.detail||{};
  (DT.members||[]).forEach(m=>Dm.box(m.lo,m.hi,hex(m.kind==='rack stringer'?'#6a7890':'#7b8aa3')));
  (DT.plates||[]).forEach(p=>Dm.box(p.lo,p.hi,hex(p.kind==='base plate'?'#a89c7a':p.kind==='gusset'?'#c9b25a':'#bfa84e')));
