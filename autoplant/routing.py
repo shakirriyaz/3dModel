@@ -66,7 +66,7 @@ class Router:
             dm = self.prj.dims(ln)
             r = dm.r
             ends = []
-            for ref in (ln.from_, ln.to):
+            for iend, ref in enumerate((ln.from_, ln.to)):
                 if ref.startswith("@"):
                     ends.append(None)       # stub end / branch tap: decided during routing
                     continue
@@ -76,6 +76,8 @@ class Router:
                 pos = e.nozzle_pos(nz)
                 d = DIRS[nz.direction]
                 need = max(dm.takeoff + s.weld_gap, r + s.equip_clearance + 2 * p)
+                if iend == 1 and e.kind == "pump":
+                    need = max(need, dm.takeoff + s.pump_suction_straight_d * dm.od)     # straight run before the suction flange
                 if ln.is_stub:
                     need = max(need, self.STUB_LENGTH)      # reserve the whole boundary stub
                 stub_len = math.ceil(need / p) * p
@@ -113,6 +115,9 @@ class Router:
         for e in self.prj.equipment:
             lo, hi = e.box()
             paint(lo, hi, r + s.equip_clearance + half)
+            for name_, mlo, mhi, _ in __import__("autoplant.pipework", fromlist=["x"]).maintenance_boxes(e, s):
+                if name_ == "tube bundle pull-out":
+                    paint(mlo, mhi, r)
         for _, lo, hi in self.steel:
             paint(lo, hi, r + 25.0 + half)
         for other in self.prj.lines:

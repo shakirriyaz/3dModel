@@ -7,6 +7,9 @@ from .. import supports as sup
 from . import analysis
 
 
+LIFTOFF_MARGIN = 0.8
+
+
 def _code_rule(prj):
     from . import code as _code
     return _code.rule_for(prj)
@@ -89,10 +92,17 @@ def check(prj: Project, routes: dict, std: Profile, res: analysis.StressResult, 
     for tag, v in res.supports.items():
         if v.get("lift_off") and v["kind"] in ("rest", "guide"):
             lifted.setdefault(v["line"], []).append(tag)
-    if lifted:
-        n = sum(len(v) for v in lifted.values())
-        add("stress_liftoff", "warning", "stress", f"{n} rest support(s) on {len(lifted)} line(s) lift off in the operating case (they carry no load when hot): "
-            + ", ".join(sorted(lifted)[:5]) + (" ..." if len(lifted) > 5 else ""))
+    # A support that lifts off when hot is acceptable when the operating state it leaves is still comfortably within limits: the model solves that state
+    # with the lifted supports inactive, so sustained / expansion stress and sag already include the loss. Report a line only when it has little margin left.
+    bad = {}
+    for lid, tags in lifted.items():
+        ls = res.lines.get(lid)
+        if ls is None or max(ls.r_sus, ls.r_exp) > LIFTOFF_MARGIN or ls.sag_mm > LIFTOFF_MARGIN * std.sag_limit_mm:
+            bad[lid] = tags
+    if bad:
+        n = sum(len(v) for v in bad.values())
+        add("stress_liftoff", "warning", "stress", f"{n} rest support(s) on {len(bad)} line(s) lift off in the operating case and the line has less than 20% margin left (stress ratio or sag above 0.8): "
+            + ", ".join(sorted(bad)[:5]) + (" ..." if len(bad) > 5 else ""))
     # ---- springs, occasional loads, snubbers
     for tag, v in res.supports.items():
         if v["kind"] in ("spring", "constant"):

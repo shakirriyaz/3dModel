@@ -25,7 +25,7 @@ ANGLES = [("L 50x5", 4.8, 0.97, 50), ("L 60x6", 6.91, 1.17, 60), ("L 70x7", 9.40
 BOLTS = {16: 157.0, 20: 245.0, 24: 353.0, 30: 561.0, 36: 817.0}          # tensile stress area mm2
 STEEL_KG_M3 = 7850.0
 COL_B = {n: d for n, (_, _, _, d) in sd.HEB.items()}                      # HEB: width = depth up to HEB 300; good enough for the plate layout
-STR_D = 200.0                                                            # stringer depth (nominal geometry)
+STR_D = 160.0                                                            # IPE 160 depth
 STR_W = 120.0
 
 
