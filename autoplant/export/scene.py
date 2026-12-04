@@ -29,6 +29,11 @@ def scene_dict(prj: Project, routes: dict[str, Route], stamp: str, qc=None, bom=
                           "valves": [[v, p] for v, p in rt.valve_positions]})
     from .. import structure as _structure
     steel = [{"id": n, "lo": lo, "hi": hi} for n, lo, hi in list(rackmod.boxes(prj)) + _structure.members(prj)]
+    from .. import steel_detail as _sdet
+    sdl = getattr(prj, "steel_detail", None) or {}
+    detail = {"members": [{"id": m["id"], "lo": m["lo"], "hi": m["hi"], "kind": m["kind"], "section": m["section"]} for m in sdl.get("members", [])],
+              "plates": sdl.get("plates", []), "braces": [{k: b[k] for k in ("id", "a", "b", "w", "section", "kind")} for b in sdl.get("braces", [])],
+              "bolts": [[b["p"][0], b["p"][1], b["p"][2], b["axis"], b["d"], b["len"]] for b in sdl.get("bolts", [])]}
     sup = [{"id": s.id, "line": s.line, "kind": s.kind, "mounting": s.mounting, "p": s.pos, "h": s.height, "s": s.s,
             "load_op": s.load_op_n, "load_hydro": s.load_hydro_n, "lateral": s.lateral_n, "code": s.code, "desc": s.description,
             "auto": s.auto, "note": s.note, "hot": s.hot_load_n, "cold": s.cold_load_n, "rate": s.spring_rate_n_mm, "travel": s.travel_mm,
@@ -57,7 +62,7 @@ def scene_dict(prj: Project, routes: dict[str, Route], stamp: str, qc=None, bom=
     d = {"name": prj.name, "stamp": stamp, "equipment": eq, "lines": lines, "steel": steel, "supports": sup,
          "rack": {"bay": prj.rack.bay, "active": prj.rack.active},
          "stress_log": (prj._stress[1] if prj._stress is not None else []), "stress_nozzles": (st.nozzles if st else []),
-         "platforms": prj.platforms, "steel_schedule": getattr(prj, "_steel", None) or [], "stress_on": bool(st and st.lines), "autofix": prj.stress_autofix, "autoloops": prj.stress_autoloops, "springs_auto": prj.springs_auto, "snubbers_auto": prj.snubbers_auto, "seismic_g": prj.seismic_g, "psv_thrust": prj.psv_thrust, "wind_speed": prj.wind_speed_ms, "stress_code": prj.stress_code, "joints": (st.joints if st else []), "response_spectrum": prj.response_spectrum, "rs_damping": prj.rs_damping, "rs_spectrum": prj.rs_spectrum, "modal": (st.modal if st else []), "transient_events": prj.transients, "transients": (st.transients if st else []), "hydrotest": prj.hydrotest, "stress_external": (prj.stress_external or {}).get("source"),
+         "platforms": prj.platforms, "detail": detail, "chainwheels": prj.chainwheels, "connections": sdl.get("connections", []), "steel_schedule": getattr(prj, "_steel", None) or [], "stress_on": bool(st and st.lines), "autofix": prj.stress_autofix, "autoloops": prj.stress_autoloops, "springs_auto": prj.springs_auto, "snubbers_auto": prj.snubbers_auto, "seismic_g": prj.seismic_g, "psv_thrust": prj.psv_thrust, "wind_speed": prj.wind_speed_ms, "stress_code": prj.stress_code, "joints": (st.joints if st else []), "response_spectrum": prj.response_spectrum, "rs_damping": prj.rs_damping, "rs_spectrum": prj.rs_spectrum, "modal": (st.modal if st else []), "transient_events": prj.transients, "transients": (st.transients if st else []), "hydrotest": prj.hydrotest, "stress_external": (prj.stress_external or {}).get("source"),
          "failed": [{"id": k, "note": v.note} for k, v in routes.items() if v.status != "routed"]}
     if qc is not None:
         d["qc"] = json.loads(qc.model_dump_json())
@@ -181,7 +186,7 @@ function flange(M,c,d,r,th,col){M.cyl(V3.sub(c,V3.mul(d,th/2)),V3.add(c,V3.mul(d
 function branch(M,v,l){const p=v.pos,up=v.kind!=='drain'&&(v.tap_z==null||v.tap_z>=p[2]),dz=up?1:-1,rr=Math.max(14,(v.nps||0.75)*25.4/2),top=(v.tap_z==null?p[2]+l.r+150*dz:v.tap_z)+dz*150,col=hex('#cfd5dc');
  M.cyl([p[0],p[1],p[2]],[p[0],p[1],top],rr,rr,col,10,true);M.cyl([p[0],p[1],top-dz*60],[p[0],p[1],top-dz*140],rr*1.2,rr*2.2,hex('#d9553f'),10,true);M.cyl([p[0],p[1],top-dz*140],[p[0],p[1],top-dz*220],rr*2.2,rr*1.2,hex('#d9553f'),10,true);
  flange(M,[p[0],p[1],top],[0,0,dz],rr*2.1,18,col);M.cyl([p[0],p[1],top],[p[0],p[1],top+dz*30],rr*1.7,rr*1.7,hex('#9aa4b0'),12,true);}
-function build(){const M=new Mesh(),T=[];
+function build(){const M=new Mesh(),T=[],Dm=new Mesh();
  D.equipment.forEach(e=>{equipment(M,e);T.push([[(e.lo[0]+e.hi[0])/2,(e.lo[1]+e.hi[1])/2,e.hi[2]+250],e.id]);
   e.nozzles.forEach(n=>{const d={'+x':[1,0,0],'-x':[-1,0,0],'+y':[0,1,0],'-y':[0,-1,0],'+z':[0,0,1],'-z':[0,0,-1]}[n.d]||[0,0,1];const r=Math.max(40,(n.nps||4)*25.4/2*1.15);
    M.cyl(V3.sub(n.p,V3.mul(d,40)),V3.add(n.p,V3.mul(d,60)),r,r,hex('#d9dee5'),14,true);flange(M,V3.add(n.p,V3.mul(d,70)),d,r*1.45,28,hex('#b9c0c9'));});});
@@ -202,7 +207,18 @@ function build(){const M=new Mesh(),T=[];
  const SC={rest:'#7ddc7d',guide:'#ffd54f',anchor:'#ff6b6b',riser_guide:'#4dd0e1',hanger:'#ce93d8',spring:'#66bb6a',constant:'#26a69a',snubber:'#ec407a'};
  const S=new Mesh();(D.supports||[]).forEach(s=>{const c=hex(SC[s.kind]||'#7ddc7d');if(s.h>0&&(s.mounting==='stanchion'||s.mounting==='rack_beam'))S.cyl([s.p[0],s.p[1],s.p[2]-s.h],s.p,45,45,hex('#8791a0'),8,true);
   const r=130;S.box([s.p[0]-r,s.p[1]-r,s.p[2]-r*1.6],[s.p[0]+r,s.p[1]+r,s.p[2]-r*0.9],c);});
- return {M,S,T};}
+  const DT=D.detail||{};
+ (DT.members||[]).forEach(m=>Dm.box(m.lo,m.hi,hex(m.kind==='rack stringer'?'#6a7890':'#7b8aa3')));
+ (DT.plates||[]).forEach(p=>Dm.box(p.lo,p.hi,hex(p.kind==='base plate'?'#a89c7a':p.kind==='gusset'?'#c9b25a':'#bfa84e')));
+ (DT.braces||[]).forEach(b=>{const w=Math.max(50,b.w);Dm.cyl(b.a,b.b,w*0.5,w*0.5,hex(b.section==='NONE'?'#ff4d4d':'#d6a84a'),4,true);});
+ const AX=[[1,0,0],[0,1,0],[0,0,1]];
+ (DT.bolts||[]).forEach(q=>{const a=AX[q[3]],p=[q[0],q[1],q[2]],d=q[4],h=q[5];Dm.cyl(V3.sub(p,V3.mul(a,h/2)),V3.add(p,V3.mul(a,h/2)),d/2,d/2,hex('#4a4f57'),8,true);
+   Dm.cyl(V3.add(p,V3.mul(a,h/2-d*0.8)),V3.add(p,V3.mul(a,h/2)),d*0.9,d*0.9,hex('#5b616b'),6,true);});
+ (D.chainwheels||[]).forEach(c=>{const l=D.lines.find(x=>x.id===c.line);const nps=l?l.nps:4,r=l?l.r:100,p=c.pos,hz=p[2]+250+35*nps,hw=Math.max(160,r*2.2);
+   Dm.cyl([p[0],p[1],p[2]+r],[p[0],p[1],hz],r*0.28,r*0.28,hex('#444'),8,true);Dm.cyl([p[0],p[1],hz-12],[p[0],p[1],hz+12],hw,hw,hex('#c33'),20,true);
+   const gz=Math.max(900,p[2]*0.0+1000);for(const s of [-1,1])Dm.cyl([p[0]+s*hw*0.9,p[1],hz-hw*0.3],[p[0]+s*hw*0.9,p[1],gz],4,4,hex('#9aa0a8'),4,true);
+   Dm.sphere([p[0],p[1],gz-30],40,hex('#9aa0a8'),6);});
+ return {M,S,T,Dm};}
 let G=null,gp=null,progs={};
 function mkbuf(m){const mk=(arr)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.STATIC_DRAW);return b;};return {p:mk(m.p),n:mk(m.n),c:mk(m.c),cnt:m.p.length/3};}
 function sh(t,src){const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);return s;}
@@ -210,10 +226,10 @@ const all=[...D.equipment.flatMap(e=>[e.lo,e.hi]),...D.lines.flatMap(l=>l.points
 const mn=[0,1,2].map(i=>Math.min(...all.map(p=>p[i]))),mx=[0,1,2].map(i=>Math.max(...all.map(p=>p[i])));
 const ctr=mn.map((v,i)=>(v+mx[i])/2),span=Math.max(...mx.map((v,i)=>v-mn[i]));
 let az=-0.9,el=0.5,dist=span*1.25,pan=[0,0,0],drag=null;
-const show={steel:true,sup:true,tags:true};
+const show={steel:true,sup:true,tags:true,det:true};
 document.getElementById('hud').innerHTML='<b>'+D.name+'</b><br><span class="'+(D.stamp.includes('PASSED')?'ok':'bad')+'">'+D.stamp+'</span><br>drag: orbit · shift+drag: pan · wheel: zoom';
 document.getElementById('leg').innerHTML=D.lines.map((l,i)=>'<div><span style="color:'+colors[i%8]+'">&#9632;</span> '+l.id+' ('+l.nps+'")</div>').join('')+
- '<hr><label><input type="checkbox" id="k1" checked> supports</label><label><input type="checkbox" id="k2" checked> labels</label>';
+ '<hr><label><input type="checkbox" id="k1" checked> supports</label><label><input type="checkbox" id="k3" checked> steel detail</label><label><input type="checkbox" id="k2" checked> labels</label>';
 function mat4mul(a,b){const o=new Array(16).fill(0);for(let i=0;i<4;i++)for(let j=0;j<4;j++)for(let k=0;k<4;k++)o[j*4+i]+=a[k*4+i]*b[j*4+k];return o;}
 function persp(f,asp,n,fa){const t=1/Math.tan(f/2);return [t/asp,0,0,0,0,t,0,0,0,0,(fa+n)/(n-fa),-1,0,0,2*fa*n/(n-fa),0];}
 function lookAt(e,c,u){const f=V3.norm(V3.sub(c,e)),s=V3.norm(V3.cross(f,u)),uu=V3.cross(s,f);return [s[0],uu[0],-f[0],0,s[1],uu[1],-f[1],0,s[2],uu[2],-f[2],0,-V3.dot(s,e),-V3.dot(uu,e),V3.dot(f,e),1];}
@@ -222,18 +238,18 @@ function cam(){const t=V3.add(ctr,pan),e=[t[0]+dist*Math.cos(el)*Math.cos(az),t[
 function setup(){const vs='attribute vec3 p,n,c;uniform mat4 vp;varying vec3 vn,vc,vp3;void main(){vn=n;vc=c;vp3=p;gl_Position=vp*vec4(p,1.);}';
  const fs='precision mediump float;varying vec3 vn,vc,vp3;uniform vec3 eye;void main(){vec3 n=normalize(vn);vec3 v=normalize(eye-vp3);if(dot(n,v)<0.)n=-n;vec3 L=normalize(vec3(.45,-.35,.85));float d=max(dot(n,L),0.);float h=.5+.5*n.z;float sp=pow(max(dot(reflect(-L,n),v),0.),24.)*.25;vec3 col=vc*(.28+.30*h+.62*d)+sp;gl_FragColor=vec4(col,1.);}';
  const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(pr);gl.useProgram(pr);gp=pr;
- const g=build();G={m:mkbuf(g.M),s:mkbuf(g.S),T:g.T};
+ const g=build();G={m:mkbuf(g.M),s:mkbuf(g.S),d:mkbuf(g.Dm),T:g.T};
  const gm=new Mesh(),gs=Math.ceil(span/12/1000)*1000;const z0=mn[2]-5;for(let x=Math.floor((mn[0]-gs)/gs)*gs;x<=mx[0]+gs;x+=gs)gm.box([x-8,mn[1]-gs,z0-6],[x+8,mx[1]+gs,z0],[.2,.27,.3]);
  for(let y=Math.floor((mn[1]-gs)/gs)*gs;y<=mx[1]+gs;y+=gs)gm.box([mn[0]-gs,y-8,z0-6],[mx[0]+gs,y+8,z0],[.2,.27,.3]);G.g=mkbuf(gm);}
 function drawBuf(b,c){for(const [nm,k] of [['p','p'],['n','n'],['c','c']]){const loc=gl.getAttribLocation(gp,nm);gl.bindBuffer(gl.ARRAY_BUFFER,b[k]);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,3,gl.FLOAT,false,0,0);}gl.drawArrays(gl.TRIANGLES,0,b.cnt);}
 function draw(){if(!gl)return;const dpr=window.devicePixelRatio||1;cv.width=innerWidth*dpr;cv.height=innerHeight*dpr;gl.viewport(0,0,cv.width,cv.height);
  gl.clearColor(.063,.082,.11,1);gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const c=cam();
  gl.uniformMatrix4fv(gl.getUniformLocation(gp,'vp'),false,new Float32Array(c.vp));gl.uniform3fv(gl.getUniformLocation(gp,'eye'),new Float32Array(c.eye));
- drawBuf(G.g);drawBuf(G.m);if(show.sup)drawBuf(G.s);
+ drawBuf(G.g);drawBuf(G.m);if(show.sup)drawBuf(G.s);if(show.det)drawBuf(G.d);
  const tg=document.getElementById('tags');tg.innerHTML='';if(show.tags)G.T.forEach(t=>{const q=c.vp,p=t[0],w=q[3]*p[0]+q[7]*p[1]+q[11]*p[2]+q[15];if(w<=0)return;
   const x=(q[0]*p[0]+q[4]*p[1]+q[8]*p[2]+q[12])/w,y=(q[1]*p[0]+q[5]*p[1]+q[9]*p[2]+q[13])/w;const d=document.createElement('div');d.className='tg';d.textContent=t[1];d.style.left=((x*.5+.5)*innerWidth)+'px';d.style.top=((1-(y*.5+.5))*innerHeight)+'px';tg.appendChild(d);});}
 if(gl){setup();
- document.getElementById('k1').onchange=e=>{show.sup=e.target.checked;draw();};document.getElementById('k2').onchange=e=>{show.tags=e.target.checked;draw();};
+ document.getElementById('k1').onchange=e=>{show.sup=e.target.checked;draw();};document.getElementById('k3').onchange=e=>{show.det=e.target.checked;draw();};document.getElementById('k2').onchange=e=>{show.tags=e.target.checked;draw();};
  cv.onmousedown=e=>drag={x:e.clientX,y:e.clientY,s:e.shiftKey};onmouseup=()=>drag=null;
  onmousemove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;
   if(drag.s){const k=dist*0.0012;pan[0]+=(-Math.sin(az)*dx*k)+(Math.cos(az)*dy*k*Math.sin(el))*0;pan[1]+=Math.cos(az)*dx*k;pan[2]+=dy*k;}else{az-=dx*0.008;el=Math.max(-1.5,Math.min(1.5,el+dy*0.008));}draw();};

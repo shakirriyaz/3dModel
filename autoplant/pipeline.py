@@ -63,10 +63,13 @@ def build_model(prj: Project, standard: str | None = None, keep: dict | None = N
     prj._stems = pipework.finalize(prj, routes, std)
     from . import structure
     from .design import steel as steel_design
-    structure.generate(prj, routes, std, prj._stems)
     from . import support_steel
-    support_steel.generate(prj, routes, std)
+    prj.platforms = []
+    support_steel.generate(prj, routes, std)                      # primary pipe-support steel first; platforms are then placed clear of it
+    structure.generate(prj, routes, std, prj._stems)
     prj._steel = steel_design.design(prj, routes, std)
+    from . import steel_detail
+    steel_detail.generate(prj, routes, std)
     report = qc.run_qc(prj, routes, std)
     return std, routes, report
 
@@ -117,7 +120,13 @@ def run(prj: Project, outdir: str, outputs=None, standard: str | None = None, ke
     if "steel" in outputs:
         from .stress import report as st_report
         with open(out("steel_schedule.csv"), "w") as f:
-            f.write(st_report.csv_text(prj._steel or []))
+            f.write(st_report.csv_text([{k: v for k, v in r.items() if not (k.endswith("_n") or k == "e_mm")} for r in (prj._steel or [])]))
+        with open(out("connection_schedule.csv"), "w") as f:
+            f.write(st_report.csv_text((prj.steel_detail or {}).get("connections", [])))
+        with open(out("bracing_schedule.csv"), "w") as f:
+            f.write(st_report.csv_text([{k: v for k, v in b.items() if k not in ("a", "b")} for b in (prj.steel_detail or {}).get("braces", [])]))
+        with open(out("base_plate_schedule.csv"), "w") as f:
+            f.write(st_report.csv_text([{k: (round(v, 1) if isinstance(v, float) else v) for k, v in b.items()} for b in (prj.steel_detail or {}).get("base_plates", [])]))
         with open(out("platform_schedule.csv"), "w") as f:
             f.write(st_report.csv_text([{"platform": p["id"], "el_mm": p["el_mm"], "area_m2": p["area_m2"], "rail_m": p["rail_m"], "access": p["access"]["type"], "access_side": p["access"]["side"],
                                          "over_rack": p["over_rack"], "columns": len(p["columns"]), "weight_kg": p["weight_kg"],

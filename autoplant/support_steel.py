@@ -28,7 +28,8 @@ STEP = 100.0
 
 
 def _ov(a, b, m=0.0):
-    return all(a[0][k] < b[1][k] + m and b[0][k] < a[1][k] + m for k in range(3))
+    """Overlap with clearance m in plan (the vertical clearance is zero: the steel top sits just under the pipe it carries)."""
+    return all(a[0][k] < b[1][k] + (m if k < 2 else 0.0) and b[0][k] < a[1][k] + (m if k < 2 else 0.0) for k in range(3))
 
 
 def _box(lo, hi):

@@ -101,6 +101,33 @@ def build_mto(prj: Project, routes: dict[str, Route]) -> list[dict]:
             n = r.get("count", 1)
             st["qty"] += r["length_mm"] / 1000.0 * n
             st["weight_kg"] += r["mass_kg"]
+    sdl = getattr(prj, "steel_detail", None) or {}
+    for m in sdl.get("members", []):
+        code = f"STEEL-{m['section'].replace(' ', '')}"
+        st = agg.setdefault(("steel", code, "m"), {"kind": "steel", "code": code, "description": f"{m['section']} S275 ({m['kind']})", "nps": 0, "unit": "m", "qty": 0.0, "weight_kg": 0.0, "lines": set()})
+        st["qty"] += m["length_mm"] / 1000.0
+        st["weight_kg"] += m["mass_kg"]
+    for b in sdl.get("braces", []):
+        if b["section"] == "NONE":
+            continue
+        code = f"BRACE-{b['section'].replace(' ', '')}"
+        st = agg.setdefault(("steel", code, "m"), {"kind": "steel", "code": code, "description": f"{b['section']} S275 angle brace", "nps": 0, "unit": "m", "qty": 0.0, "weight_kg": 0.0, "lines": set()})
+        st["qty"] += b["length_mm"] / 1000.0
+        st["weight_kg"] += b["mass_kg"]
+    if sdl.get("plate_mass_kg"):
+        st = agg.setdefault(("steel", "PLATE-S275", "kg"), {"kind": "steel", "code": "PLATE-S275", "description": "Base / end / gusset / cleat plates S275 (indicative)", "nps": 0, "unit": "kg", "qty": 0.0, "weight_kg": 0.0, "lines": set()})
+        st["qty"] += sdl["plate_mass_kg"]
+        st["weight_kg"] += sdl["plate_mass_kg"]
+    for dia, n in (sdl.get("bolt_counts") or {}).items():
+        st = agg.setdefault(("steel", f"BOLT-M{dia}-8.8", "ea"), {"kind": "steel", "code": f"BOLT-M{dia}-8.8", "description": f"Bolt M{dia} class 8.8 with nut / washers (structural + anchor)", "nps": 0, "unit": "ea", "qty": 0.0,
+                                                             "weight_kg": 0.0, "lines": set()})
+        st["qty"] += n
+        st["weight_kg"] += n * (0.35 * (int(dia) / 20.0) ** 2)
+    for c in prj.chainwheels:
+        st = agg.setdefault(("steel", "CHAINWHEEL", "ea"), {"kind": "steel", "code": "CHAINWHEEL", "description": "Chainwheel with chain for an elevated hand valve", "nps": 0, "unit": "ea", "qty": 0.0, "weight_kg": 0.0, "lines": set()})
+        st["qty"] += 1
+        st["weight_kg"] += 12.0
+        st["lines"].add(c["line"])
     for p in prj.platforms:
         for code, desc, qty, unit, wt in ((f"PLATFORM-GRATING", "Platform deck grating (indicative)", p["area_m2"], "m2", p["area_m2"] * 25.0),
                                            (f"PLATFORM-HANDRAIL", "Handrail with toe board (indicative)", p["rail_m"], "m", p["rail_m"] * 12.0),

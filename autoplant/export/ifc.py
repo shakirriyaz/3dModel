@@ -84,6 +84,27 @@ def write_ifc(prj: Project, routes: dict[str, Route], path: str):
         cls = "IfcSlab" if "-DECK" in name else ("IfcColumn" if "-C" in name else ("IfcRailing" if "-RAIL" in name else "IfcStair"))
         make(cls, name, [item], props={"Role": "access platform"})
 
+    sdl = getattr(prj, "steel_detail", None) or {}
+    for m in sdl.get("members", []):
+        lo, hi = m["lo"], m["hi"]
+        prof = sb.rectangle(size=(hi[0] - lo[0], hi[1] - lo[1]))
+        make("IfcBeam", m["id"], [sb.extrude(prof, magnitude=hi[2] - lo[2], position=((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))],
+             props={"Role": m["kind"], "Section": m["section"]})
+    for b in sdl.get("braces", []):
+        a_, b_ = b["a"], b["b"]
+        L_ = math.dist(a_, b_)
+        u_ = _unit([b_[k] - a_[k] for k in range(3)])
+        prof = sb.rectangle(size=(b["w"], b["w"]))
+        item = sb.extrude(prof, magnitude=L_, position=Vector(a_), position_z_axis=Vector(u_), position_x_axis=Vector(_perp(u_)))
+        make("IfcMember", b["id"], [item], predefined="BRACE", props={"Role": b["kind"], "Section": b["section"], "Force_kN": b.get("force_kN", 0.0)})
+    for pl in sdl.get("plates", []):
+        lo, hi = pl["lo"], pl["hi"]
+        prof = sb.rectangle(size=(hi[0] - lo[0], hi[1] - lo[1]))
+        make("IfcPlate", pl["id"], [sb.extrude(prof, magnitude=hi[2] - lo[2], position=((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))], props={"Role": pl["kind"]})
+    for bl in sdl.get("bolts", []):
+        ax = [(1, 0, 0), (0, 1, 0), (0, 0, 1)][bl["axis"]]
+        st = [bl["p"][k] - ax[k] * bl["len"] / 2 for k in range(3)]
+        make("IfcMechanicalFastener", bl["id"], [cyl(st, ax, bl["len"], bl["d"] / 2)], props={"Role": "bolt", "Diameter_mm": bl["d"], "Class": "8.8"})
     for s in prj.supports:
         ln_ = next((l for l in prj.lines if l.id == s.line), None)
         r_ = prj.dims(ln_).r if ln_ else 50.0

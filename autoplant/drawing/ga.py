@@ -75,6 +75,10 @@ def build_ga(prj: Project, routes: dict[str, Route], std: DrawingStandard, ok: b
         p0, p1 = T(a), T(b)
         sh.rect(min(p0[0], p1[0]), min(p0[1], p1[1]), abs(p1[0] - p0[0]) or 0.3, abs(p1[1] - p0[1]) or 0.3, std.w_thin * 0.7, None, "grey", "THIN")
 
+    sdl = getattr(prj, "steel_detail", None) or {}
+    for b in sdl.get("braces", []):
+        pa, pb = T(b["a"]), T(b["b"])
+        sh.line([pa, pb], std.w_thin * 0.7, "grey", False, "THIN")
     # platforms, ladders, stairs
     from .. import structure as _structure
     for name, a, b in _structure.members(prj):

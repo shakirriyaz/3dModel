@@ -194,6 +194,9 @@ def test_platform_for_a_high_handwheel_and_none_for_a_low_one():
     mid, r_mid, s_mid = plant(valve_z=1700.0)                                           # handwheel ~2.2 m: chainwheel, not a platform
     structure.generate(mid, r_mid, STD, s_mid)
     assert mid.platforms == []
+    assert len(mid.chainwheels) == 1 and mid.chainwheels[0]["line"] == "L1"                  # chainwheel assigned automatically ...
+    assert not any(i.check == "valve_operability" for i in pw.check(mid, r_mid, STD))        # ... so the operability warning is gone
+    mid.chainwheels = []                                                                       # without it the warning comes back
     assert any(i.check == "valve_operability" for i in pw.check(mid, r_mid, STD))
 
 

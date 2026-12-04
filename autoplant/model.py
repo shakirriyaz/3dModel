@@ -146,6 +146,8 @@ class Project(BaseModel):
     spacing_table: dict = {}                # overrides of the safety-distance table (m): {"a|b": distance}
     platforms: list[dict] = []              # generated access platforms / ladders / stairs (autoplant.structure)
     platforms_auto: bool = True
+    steel_detail: dict = {}                # base plates, bracing, stringers, connections (autoplant.steel_detail)
+    chainwheels: list[dict] = []           # valves operated by chainwheel instead of a platform (autoplant.structure)
     support_steel: list[dict] = []         # generated steel under off-grade supports (autoplant.support_steel)
     nozzle_allow_per_nps: dict = {}         # equipment kind -> [N, N*m] per NPS inch (overrides the design-rule table)
     stress_code: str = "B31.3"              # B31.3 | B31.1 | EN13480 | B31.4 | B31.8 (see autoplant.stress.code.Rule)

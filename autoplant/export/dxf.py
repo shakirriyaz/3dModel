@@ -43,6 +43,19 @@ def write_dxf(prj: Project, routes: dict[str, Route], path: str, stamp: str):
     for name, lo, hi in _structure.members(prj):
         msp.add_lwpolyline([(lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])], close=True, dxfattribs={"layer": "PLATFORM"})
         msp.add_lwpolyline([(lo[0], lo[2] + off), (hi[0], lo[2] + off), (hi[0], hi[2] + off), (lo[0], hi[2] + off)], close=True, dxfattribs={"layer": "PLATFORM"})
+    doc.layers.add("STEEL-DETAIL", color=30)
+    sdl = getattr(prj, "steel_detail", None) or {}
+    for m in sdl.get("members", []):
+        lo, hi = m["lo"], m["hi"]
+        msp.add_lwpolyline([(lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])], close=True, dxfattribs={"layer": "STEEL-DETAIL"})
+        msp.add_lwpolyline([(lo[0], lo[2] + off), (hi[0], lo[2] + off), (hi[0], hi[2] + off), (lo[0], hi[2] + off)], close=True, dxfattribs={"layer": "STEEL-DETAIL"})
+    for b in sdl.get("braces", []):
+        msp.add_line((b["a"][0], b["a"][1]), (b["b"][0], b["b"][1]), dxfattribs={"layer": "STEEL-DETAIL"})
+        msp.add_line((b["a"][0], b["a"][2] + off), (b["b"][0], b["b"][2] + off), dxfattribs={"layer": "STEEL-DETAIL"})
+    for pl in sdl.get("plates", []):
+        if pl["kind"] == "base plate":
+            lo, hi = pl["lo"], pl["hi"]
+            msp.add_lwpolyline([(lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])], close=True, dxfattribs={"layer": "STEEL-DETAIL"})
     for ln in prj.lines:
         rt = routes.get(ln.id)
         if rt is None or rt.status != "routed":

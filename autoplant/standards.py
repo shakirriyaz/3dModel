@@ -104,6 +104,21 @@ class Profile(BaseModel):
     steel_fy_mpa: float = 275.0                      # S275
     steel_gamma: float = 1.1                         # partial factor on the yield strength (design strength fy / gamma)
     steel_deflection_limit: float = 200.0            # beam deflection <= span / limit
+    # --- steel detailing: base plates, bracing, connections (PLACEHOLDER defaults; simplified hand-calc level, NOT a code check to EN 1993 / AISC 360)
+    steel_detail_enabled: bool = True
+    concrete_fck_mpa: float = 25.0                   # pedestal / foundation concrete cylinder strength
+    concrete_gamma: float = 1.5
+    base_plate_beta_j: float = 0.667                 # joint coefficient, bearing under the plate (EN 1993-1-8 6.2.5, kj taken as 1.5)
+    base_plate_min_thickness_mm: float = 16.0
+    base_plate_edge_mm: float = 60.0                 # plate projection beyond the column section, minimum
+    base_plate_grout_mm: float = 30.0
+    anchor_bolt_fub_mpa: float = 800.0               # 8.8
+    anchor_bolt_gamma: float = 1.25
+    anchor_embed_min_mm: float = 300.0
+    bolt_fub_mpa: float = 800.0                      # structural bolts, class 8.8
+    brace_every_bays: int = 5                        # vertical X-bracing in the end bays and in every n-th bay of the pipe rack
+    brace_notional_fraction: float = 0.01            # notional horizontal force on a braced line, as a fraction of its vertical load (placeholder; wind / seismic by the project)
+    brace_slenderness_limit: float = 250.0           # L / i_min of a tension-only diagonal
     platforms_enabled: bool = True
     platform_live_load_kpa: float = 5.0
     platform_dead_load_kpa: float = 1.0

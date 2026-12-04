@@ -49,3 +49,16 @@ def test_support_steel_is_sized_and_scheduled(built):
     rows = [r for r in prj._steel if r["kind"] in ("support column", "support beam")]
     assert rows and all(r["section"] != "NONE" for r in rows)
     assert not [i for i in rep.items if i.check == "pipe_clash" and i.severity == "error"]
+
+
+def test_platforms_are_clash_free_or_replaced_by_chainwheels(built):
+    prj, std, routes, rep = built
+    assert not [i for i in rep.items if i.check in ("platform_clash", "platform_access")]
+    solids = [e.box() for e in prj.equipment] + [(lo, hi) for _, lo, hi in structure.members(prj) if _.startswith("SS-")]
+    for p in prj.platforms:
+        zone = (tuple(p["deck"][0]), (p["deck"][1][0], p["deck"][1][1], p["deck"][1][2] + std.platform_headroom_mm))
+        assert not any(_ov(zone, b) for b in solids), p["id"]
+    # every high handwheel is served by a platform or a chainwheel
+    assert not [i for i in rep.items if i.check == "valve_operability"]
+    served = {(s["line"], tuple(s["pos"])) for p in prj.platforms for s in p["serves"]} | {(c["line"], tuple(c["pos"])) for c in prj.chainwheels}
+    assert served or not (prj.platforms or prj.chainwheels)

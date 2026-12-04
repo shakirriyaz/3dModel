@@ -256,7 +256,8 @@ def check(prj: Project, routes: dict, std: Profile, stems: dict | None = None) -
             if not ok:
                 bad_clear.append((ln.id, vt, hit, pos))
             hw_z = pos[2] + (std.valve_stem_base_mm + std.valve_stem_per_nps_mm * ln.nps if stem == "up" else 0.0)
-            if hw_z > std.max_operable_height_mm:
+            if hw_z > std.max_operable_height_mm and not any(c["line"] == ln.id and math.dist(c["pos"], pos) < 1.0 for c in prj.chainwheels) \
+                    and not any(sv["line"] == ln.id and math.dist(sv["pos"], pos) < 1.0 for pl in prj.platforms for sv in pl["serves"]):
                 high.append((ln.id, vt, hw_z, pos))
     for lid, vt, hit, pos in bad_clear:
         add("valve_access", "warning", lid, f"{vt} valve: no clear stem/handwheel direction (up, sideways) - blocked by {hit}; move the valve or re-route", pos)
