@@ -116,7 +116,7 @@ class Router:
             lo, hi = e.box()
             paint(lo, hi, r + s.equip_clearance + half)
             for name_, mlo, mhi, _ in __import__("autoplant.pipework", fromlist=["x"]).maintenance_boxes(e, s):
-                if name_ == "tube bundle pull-out":
+                if name_ == "tube bundle pull-out" and s.exchanger_pull_clear:
                     paint(mlo, mhi, r)
         for _, lo, hi in self.steel:
             paint(lo, hi, r + 25.0 + half)

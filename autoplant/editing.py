@@ -469,7 +469,7 @@ def _run_edit(out_dir: str, mutate, record: dict, outputs=None, author: str = ""
     rackmod.finalize(prj, std)
     from . import layout
     layout.apply_templates(prj)
-    layout.auto_nozzles(prj)
+    layout.auto_nozzles(prj, std)
     keep = {k: v for k, v in routes.items() if k not in dirty and any(l.id == k for l in prj.lines)}
     if prj.rack.active != was_rack:
         keep = {}

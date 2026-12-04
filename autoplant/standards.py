@@ -97,6 +97,7 @@ class Profile(BaseModel):
     max_operable_height_mm: float = 2000.0           # handwheel centre above grade reachable without platform / chainwheel
     pump_clearance_mm: float = 1000.0                # free space in front of a pump (maintenance)
     pump_lift_clearance_mm: float = 1500.0           # free height above a pump (lifting / motor removal)
+    exchanger_pull_clear: bool = True                # keep the bundle pull-out zone free: no nozzle on the pull end, spacing in the layout, blocked for routing
     exchanger_pull_factor: float = 1.0               # bundle pull-out length as a fraction of the shell length
     pipe_gap_insulated: float = 50.0                 # surface-to-surface gap between insulated pipes
     # --- supporting steel and platforms (PLACEHOLDER defaults)

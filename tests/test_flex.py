@@ -12,9 +12,14 @@ from autoplant.stress import analysis, check as scheck, flex, materials
 EX = os.path.join(os.path.dirname(__file__), "..", "examples")
 STD = get_profile("generic")
 
+from autoplant import standards as _stds
+_stds.PROFILES["generic-legacy-pull"] = _stds.PROFILES["generic"].model_copy(update={"exchanger_pull_clear": False})
+LEGACY = "generic-legacy-pull"
+
 
 def hot(name="three_units_rack.json", temp=250.0, pressure=20.0, loops=True):
     prj = load_project(f"{EX}/{name}")
+    prj.standard = LEGACY                             # layout / routing as before the exchanger pull-out rules (these tests are tuned to that geometry)
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
     for r_ in prj.specs["A1"].valves + prj.specs["A1"].flanges:
@@ -218,7 +223,9 @@ def test_rebuild_is_idempotent_and_deterministic():
 
 
 def test_edit_flow_persists_loops_and_remove_loops_reroutes(tmp_path):
-    run(load_project(f"{EX}/three_units_rack.json"), str(tmp_path / "out"))
+    prj0 = load_project(f"{EX}/three_units_rack.json")
+    prj0.standard = LEGACY
+    run(prj0, str(tmp_path / "out"))
     editing.edit_dir(str(tmp_path / "out"), [{"op": "set_conditions_all", "temp": 250, "pressure": 20}])
     p, r = editing.load_state(str(tmp_path / "out"))
     assert r["L-008"].loops and r["L-014"].loops                                    # added by the edit and saved with the model

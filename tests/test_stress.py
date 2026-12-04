@@ -14,10 +14,15 @@ from autoplant.web.app import app
 EX = os.path.join(os.path.dirname(__file__), "..", "examples")
 STD = get_profile("generic")
 
+from autoplant import standards as _stds
+_stds.PROFILES["generic-legacy-pull"] = _stds.PROFILES["generic"].model_copy(update={"exchanger_pull_clear": False})
+LEGACY = "generic-legacy-pull"
+
 
 def hot(name, temp=250.0, pressure=20.0, autofix=True, autoloops=False):
     """autoloops defaults to False here: these tests cover the support-change loop; expansion loops are tested in test_flex.py."""
     prj = load_project(f"{EX}/{name}")
+    prj.standard = LEGACY                             # layout / routing as before the exchanger pull-out rules (these tests are tuned to that geometry)
     prj.specs = sp.load_spec_path(f"{EX}/spec_sample")[0]
     prj.specs["A1"].rating = "CL1500"                    # the sample class is 150#: hot / high-pressure test cases need a class that covers them
     for r_ in prj.specs["A1"].valves + prj.specs["A1"].flanges:

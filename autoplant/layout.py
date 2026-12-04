@@ -119,7 +119,7 @@ def _place_block(prj, std, grp, x, use_lane):
         # big pipes need room for two bends + minimum legs between layers
         gap = max(std.equip_spacing, 8.0 * max(mod.get(e.id, 0.0) for e in items))
         pulls = [(e.size[0] * std.exchanger_pull_factor + std.equip_spacing) for e in items if e.kind == "exchanger"]
-        if pulls:
+        if pulls and std.exchanger_pull_clear:
             gap = max(gap, max(pulls))                          # keep the bundle pull-out space clear of the next layer
         x += width + math.ceil(gap / p) * p
     return x
@@ -155,7 +155,7 @@ def _top_slots(sx, sy):
     return out
 
 
-def auto_nozzles(prj: Project):
+def auto_nozzles(prj: Project, std: Profile | None = None):
     """Create/complete nozzles for every line end, facing the partner equipment."""
     p = prj.grid_pitch
     used: dict[tuple[str, str], int] = {}
@@ -198,7 +198,7 @@ def auto_nozzles(prj: Project):
                     pref.reverse()
                 pref += [("-x" if pref[0] == "+x" else "+x") if pref[0][1] == "x" else ("-y" if pref[0] == "+y" else "+y")]
                 pref += [d for d in ("+x", "-x", "+y", "-y") if d not in pref] + ["+z"]
-                if e.kind == "exchanger" and "+x" in pref[:-1]:             # the +x end is the tube-bundle pull-out side: nozzles go to the other faces first
+                if (std is None or std.exchanger_pull_clear) and e.kind == "exchanger" and "+x" in pref[:-1]:             # the +x end is the tube-bundle pull-out side: nozzles go to the other faces first
                     pref.remove("+x")
                     pref.insert(len(pref) - 1, "+x")
                 chosen = None

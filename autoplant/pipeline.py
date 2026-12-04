@@ -34,7 +34,7 @@ def build_model(prj: Project, standard: str | None = None, keep: dict | None = N
         std = std.model_copy(update={"steel_code": prj.steel_code})
     layout.apply_templates(prj)
     layout.place_equipment(prj, std)
-    layout.auto_nozzles(prj)
+    layout.auto_nozzles(prj, std)
     rack.finalize(prj, std)
     router = routing.Router(prj, std)
     routes = router.route_all(keep=keep)
