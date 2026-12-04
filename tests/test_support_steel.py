@@ -62,3 +62,11 @@ def test_platforms_are_clash_free_or_replaced_by_chainwheels(built):
     assert not [i for i in rep.items if i.check == "valve_operability"]
     served = {(s["line"], tuple(s["pos"])) for p in prj.platforms for s in p["serves"]} | {(c["line"], tuple(c["pos"])) for c in prj.chainwheels}
     assert served or not (prj.platforms or prj.chainwheels)
+
+
+def test_crowded_unit_places_all_support_steel_including_along_pipe_cantilevers():
+    prj = load_project(f"{EX}/stab_unit.json")
+    std, routes, rep = build_model(prj)
+    need = [s for s in prj.supports if s.mounting == "needs_steel"]
+    assert need
+    assert all(s.steel_member for s in need), [s.id for s in need if not s.steel_member]

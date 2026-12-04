@@ -1,0 +1,255 @@
+{
+ "name": "Crude stabilisation unit (synthetic)",
+ "standard": "generic",
+ "equipment": [
+  {
+   "id": "V-100",
+   "kind": "vessel_horizontal",
+   "area": "Inlet",
+   "size": [
+    7000,
+    2400,
+    2400
+   ],
+   "operating_pressure_bar": 8
+  },
+  {
+   "id": "P-101A",
+   "kind": "pump",
+   "area": "Inlet",
+   "npshr_m": 3.5
+  },
+  {
+   "id": "P-101B",
+   "kind": "pump",
+   "area": "Inlet",
+   "npshr_m": 3.5
+  },
+  {
+   "id": "E-101",
+   "kind": "exchanger",
+   "area": "Inlet"
+  },
+  {
+   "id": "C-200",
+   "kind": "column",
+   "area": "Stabilizer",
+   "size": [
+    2200,
+    2200,
+    16000
+   ],
+   "operating_pressure_bar": 6
+  },
+  {
+   "id": "E-201",
+   "kind": "exchanger",
+   "area": "Stabilizer"
+  },
+  {
+   "id": "V-201",
+   "kind": "vessel_vertical",
+   "area": "Stabilizer",
+   "size": [
+    1800,
+    1800,
+    5000
+   ]
+  },
+  {
+   "id": "P-201A",
+   "kind": "pump",
+   "area": "Stabilizer"
+  },
+  {
+   "id": "P-201B",
+   "kind": "pump",
+   "area": "Stabilizer"
+  },
+  {
+   "id": "V-300",
+   "kind": "vessel_vertical",
+   "area": "Storage",
+   "size": [
+    3000,
+    3000,
+    7000
+   ]
+  }
+ ],
+ "lines": [
+  {
+   "id": "L-1001",
+   "from": "V-100",
+   "to": "P-101A",
+   "nps": 8,
+   "spec": "A1",
+   "service": "crude",
+   "valves": [
+    "gate"
+   ],
+   "design_temp_c": 60,
+   "design_pressure_bar": 12
+  },
+  {
+   "id": "L-1002",
+   "from": "V-100",
+   "to": "P-101B",
+   "nps": 8,
+   "spec": "A1",
+   "service": "crude",
+   "valves": [
+    "gate"
+   ],
+   "design_temp_c": 60,
+   "design_pressure_bar": 12
+  },
+  {
+   "id": "L-1003",
+   "from": "P-101A",
+   "to": "E-101",
+   "nps": 6,
+   "spec": "A1",
+   "service": "crude",
+   "valves": [
+    "check",
+    "gate"
+   ],
+   "design_temp_c": 60,
+   "design_pressure_bar": 25
+  },
+  {
+   "id": "L-1004",
+   "from": "P-101B",
+   "to": "E-101",
+   "nps": 6,
+   "spec": "A1",
+   "service": "crude",
+   "valves": [
+    "check",
+    "gate"
+   ],
+   "design_temp_c": 60,
+   "design_pressure_bar": 25
+  },
+  {
+   "id": "L-1005",
+   "from": "E-101",
+   "to": "C-200",
+   "nps": 6,
+   "spec": "A1",
+   "service": "hot crude",
+   "valves": [
+    "gate"
+   ],
+   "design_temp_c": 180,
+   "design_pressure_bar": 25,
+   "insulation_mm": 50
+  },
+  {
+   "id": "L-1006",
+   "from": "C-200",
+   "to": "E-201",
+   "nps": 10,
+   "spec": "A1",
+   "service": "overhead vapour",
+   "valves": [],
+   "design_temp_c": 150,
+   "design_pressure_bar": 10,
+   "insulation_mm": 50
+  },
+  {
+   "id": "L-1007",
+   "from": "E-201",
+   "to": "V-201",
+   "nps": 8,
+   "spec": "A1",
+   "service": "condensate",
+   "valves": [
+    "gate"
+   ],
+   "design_temp_c": 90,
+   "design_pressure_bar": 10,
+   "insulation_mm": 25
+  },
+  {
+   "id": "L-1008",
+   "from": "V-201",
+   "to": "P-201A",
+   "nps": 4,
+   "spec": "A1",
+   "service": "condensate",
+   "valves": [
+    "gate"
+   ],
+   "design_temp_c": 90,
+   "design_pressure_bar": 12
+  },
+  {
+   "id": "L-1009",
+   "from": "V-201",
+   "to": "P-201B",
+   "nps": 4,
+   "spec": "A1",
+   "service": "condensate",
+   "valves": [
+    "gate"
+   ],
+   "design_temp_c": 90,
+   "design_pressure_bar": 12
+  },
+  {
+   "id": "L-1010",
+   "from": "P-201A",
+   "to": "C-200",
+   "nps": 3,
+   "spec": "A1",
+   "service": "reflux",
+   "valves": [
+    "check",
+    "gate"
+   ],
+   "design_temp_c": 90,
+   "design_pressure_bar": 20
+  },
+  {
+   "id": "L-1011",
+   "from": "P-201B",
+   "to": "C-200",
+   "nps": 3,
+   "spec": "A1",
+   "service": "reflux",
+   "valves": [
+    "check",
+    "gate"
+   ],
+   "design_temp_c": 90,
+   "design_pressure_bar": 20
+  },
+  {
+   "id": "L-1012",
+   "from": "C-200",
+   "to": "V-300",
+   "nps": 6,
+   "spec": "A1",
+   "service": "stabilised product",
+   "valves": [
+    "gate"
+   ],
+   "design_temp_c": 140,
+   "design_pressure_bar": 10,
+   "insulation_mm": 25
+  },
+  {
+   "id": "L-1013",
+   "from": "V-201",
+   "to": "V-100",
+   "nps": 3,
+   "spec": "A1",
+   "service": "flash gas",
+   "valves": [],
+   "design_temp_c": 90,
+   "design_pressure_bar": 10
+  }
+ ]
+}

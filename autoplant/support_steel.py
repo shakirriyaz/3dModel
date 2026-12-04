@@ -157,6 +157,8 @@ def generate(prj: Project, routes: dict, std):
             from .design import steel as _sd
             opts = [("pier", 0.0, (0, 0))] + [("cantilever", o, (sg * ax[0], sg * ax[1])) for o in offs for sg in (-1, 1)]
             opts[1:] = sorted(opts[1:], key=lambda t: (t[1], t[2]))
+            ua = (1, 0) if ax == (0, 1) else (0, 1)                       # along the pipe: a column off the pipe's end of reach, beam running under the pipe
+            opts += sorted(((("cantilever", o, (sg * ua[0], sg * ua[1])) for o in offs for sg in (-1, 1))), key=lambda t: (t[1], t[2]))
             for kind, o, d in opts:
                 if kind == "pier":
                     cx, cy = p[0], p[1]
