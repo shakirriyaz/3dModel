@@ -189,3 +189,75 @@ def test_chainwheel_chains_have_a_clear_drop(built):
         ch = c["chain"]
         assert ch["ok"] and ch["length_mm"] > 1000
         assert ch["guide_mm"] in (0, 300, 600, 900)
+
+
+# ---------------------------------------------------------------------------------------------- instrument systems, protection, heat tracing, tray details
+def test_fire_and_gas_coverage_and_sis_voting(built):
+    prj, routes, rep, std = built
+    s = prj.services
+    gas = [i["pos"] for i in s["instruments"] if i["type"] == "GD"]
+    flame = [i["pos"] for i in s["instruments"] if i["type"] == "FD"]
+    for e in prj.equipment:
+        assert sum(math.dist(e.position, p[:2]) <= 8000.0 for p in gas) >= 2, e.id
+        assert sum(math.dist(e.position, p[:2]) <= 15000.0 for p in flame) >= 2, e.id
+    fn = next(f for f in s["instrument_systems"]["sis"]["functions"] if f["equipment"] == "C-200")
+    assert len(fn["level"]) == 3 and len(fn["pressure"]) == 3 and fn["shutdown_valve"]
+    assert s["instrument_systems"]["sis"]["ce"]
+    assert "not verified" in fn["target_sil"]
+
+
+def test_hookups_datasheets_and_io_cards(built):
+    prj, routes, rep, std = built
+    sy = prj.services["instrument_systems"]
+    assert all(h["ok"] for h in sy["hookups"])
+    ft = next(h for h in sy["hookups"] if h["tag"].startswith("FT"))
+    assert any("orifice" in c[0] for c in ft["components"])
+    assert sy["datasheets"] and sy["io_list"]
+    seen = set()
+    for r in sy["io_list"]:                                          # channels are unique per card and within the 16 per card
+        assert 1 <= r["channel"] <= 16 and (r["card"], r["channel"]) not in seen
+        seen.add((r["card"], r["channel"]))
+    assert all(a["ok"] for a in sy["analysers"])
+    assert "loop_diagrams.html" in prj.services["documents"] and prj.services["documents"]["single_line_diagram.svg"].startswith("<svg")
+
+
+def test_protection_thermal_withstand_and_earth_loop(built):
+    prj, routes, rep, std = built
+    pr = prj.services["protection"]
+    assert pr["levels"]["lv_switchgear_ka"] >= pr["levels"]["lv_bus_ka"]
+    for m in pr["motors"]:
+        assert m["thermal_ok"]
+        sec = float(m["cable_size"].split("x")[1].split("+")[0])
+        assert sec >= m["min_size_thermal_mm2"] - 1e-9
+    assert all(e["ok"] for e in pr["earth_loop"]) and pr["terminations"]
+    assert not [i for i in rep.items if i.check == "electrical" and i.severity == "error"]
+
+
+def test_heat_tracing_lcs_lighting_and_hazardous_zones(built):
+    prj, routes, rep, std = built
+    s = prj.services
+    ht = {h["line"]: h for h in s["heat_tracing"]}
+    assert set(ht) == {l.id for l in prj.lines if l.heat_trace_c}
+    for h in ht.values():
+        assert h["ok"] and h["circuits"] >= 1 and h["length_m"] / (h["circuits"] / h["traces"]) <= h["max_circuit_m"] + 1e-6
+        assert any(c["to"] == h["id"] for c in s["electrical"]["cables"])
+    assert len(s["lcs"]) == len(s["electrical"]["motors"])
+    assert s["lighting"]["average_lux"] >= s["lighting"]["target_lux"]
+    assert not s["hazardous"]["building_in_zone"] and s["hazardous"]["zones"]
+
+
+def test_tray_classes_fittings_covers_and_bom(built):
+    prj, routes, rep, std = built
+    t = prj.services["trays"]
+    for tray in t["trays"]:
+        assert tray["dividers"] == max(0, len(tray["classes"]) - 1) and tray["cover"]
+    assert t["fittings"] and t["bom"] and t["fire_stops"]
+    assert all(f["radius_ok"] for f in t["fittings"])
+    classes = {c["class"] for c in prj.services["electrical"]["cables"]}
+    assert "LV power" in classes and "IS signal" in classes and "non-IS control 24 V" in classes
+
+
+def test_lumen_method_and_short_circuit_hand_calc(built):
+    from autoplant.services import protection as pt
+    assert 10000.0 <= pt.mast_pitch(built[0]) <= 25000.0
+    assert pt._std_ka(10.9) == 16 and pt._std_ka(26.0) == 31.5

@@ -31,6 +31,7 @@ class Equipment(BaseModel):
     operating_pressure_bar: Optional[float] = None   # barg in the vessel (NPSH source pressure); None -> atmospheric
     liquid_level_mm: Optional[float] = None          # liquid level above grade (NPSH); None -> half the vessel height (ASSUMED)
     npshr_m: Optional[float] = None                  # pump required NPSH (m) from the datasheet
+    sis: Optional[bool] = None                       # safety instrumented function on this vessel (None: yes when the operating pressure is >= 10 bar)
     category: str = ""                               # safety-spacing category override (see autoplant/process/spacing.py)
     nozzles: list[Nozzle] = []
 
@@ -63,6 +64,7 @@ class Line(BaseModel):
     expansion_joints: list[dict] = []            # axial bellows: {s, length_mm, rate_n_mm, lateral_rate_n_mm, capacity_mm, area_mm2}
     insulation_mm: Optional[float] = None        # insulation thickness (adds to the clash radius and the weight); None -> none for routing, the design-rule default for weights
     slope_pct: Optional[float] = None            # required fall along the flow (%), realised by the support heights
+    heat_trace_c: Optional[float] = None         # electrical heat tracing: maintain this temperature (C) at the minimum ambient; None = not traced
     corrosion_mm: Optional[float] = None         # corrosion / erosion allowance override (else the spec's, else the design-rule default)
     supports_manual: bool = False         # True: supports on this line were edited by hand and are not regenerated
     # `to` may be "@FREE" (stub to the plant boundary) or "@<line id>" (branch: tee into that line)
@@ -142,6 +144,7 @@ class Project(BaseModel):
     spec_source: dict = {}                   # {name, sha1, imported_at, warnings: [...]}
     supports: list[Support] = []
     install_temp_c: float = 20.0
+    min_ambient_c: float = -5.0             # design minimum ambient (heat tracing)
     cycles: int = 7000                      # full thermal cycles over the life (B31.3 stress range reduction factor f = 6 N^-0.2, 1.0 up to 7000)
     joints_auto: bool = False               # when loops cannot fix an expansion overstress, try an axial expansion joint with main anchors
     spacing_table: dict = {}                # overrides of the safety-distance table (m): {"a|b": distance}

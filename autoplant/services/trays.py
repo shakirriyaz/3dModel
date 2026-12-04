@@ -4,7 +4,9 @@ to every consumer by the shortest clear path (several heights and branch positio
 Segregation: power and instrument trunks run on opposite sides of the rack; branch trays of the two kinds keep 300 mm apart.
 Sizing: ladder tray widths 150-900 mm, 40 % fill by area, load per metre against the bracket spacing (<= 3.0 m).  A consumer with no clear tray route falls back to the
 underground duct bank (underground.py).
-Not modelled: tray covers / fire barriers, expansion joints in long runs, cable bending radius at the drops, separation of different voltage levels inside the power tray."""
+Cable classes (LV / MV power, IS signal, non-IS 24 V F&G-SIS, control) share a tray only with a longitudinal divider; covers on every tray; bend radius fitting (300 / 600 / 900 / 1200 mm)
+chosen from the largest cable (12 D power, 8 D instrument); fire stops where the trunks enter the building; tray bill of quantities.
+Not modelled: expansion joints in long runs, fitting sweep clash check, fire barriers along the rack, multicables that mix IS and non-IS pairs from one junction box."""
 from __future__ import annotations
 import math
 from .common import Space, box, ov
@@ -17,6 +19,9 @@ LEVEL_OFFSETS_BELOW = [0.0, 1000.0, 2000.0]
 DEPTH = {"trunk": 150.0, "branch": 100.0}
 NOMINAL_W = {"power": 600.0, "instrument": 450.0}
 SEGREGATION = 300.0
+POWER_KINDS = ("power", "lighting feeder", "heat trace feeder")
+MIN_BEND_D = {"power": 12.0, "instrument": 8.0}      # minimum bend radius as a multiple of the cable outer diameter
+FITTING_R = 300.0                                  # standard tray bend radius (mm)
 XSHIFTS = [0, 500, -500, 1000, -1000, 1500, -1500, 2000, -2000, 3000, -3000, 4000, -4000, 6000, -6000, 8000, -8000]
 SLACK_M = 6.0                 # at the two ends of every cable
 BUILDING_RUN_M = 12.0         # inside the control building from the entry to the cabinet
@@ -133,7 +138,7 @@ def plan(prj, routes, std, space: Space, building: dict, cables: list) -> dict:
     for c in cables:
         if c.get("local") or c.get("dest") is None:
             continue
-        kind = "power" if c["kind"] in ("power", "lighting feeder") else "instrument"
+        kind = "power" if c["kind"] in POWER_KINDS else "instrument"
         groups.setdefault((c["consumer"], kind), []).append(c)
     def dist_key(item):
         (cons, kind), cs = item
@@ -238,7 +243,7 @@ def finish(prj, services: dict):
             continue
         pts = c["route"]
         for t in trays:
-            if t["kind"] != ("power" if c["kind"] in ("power", "lighting feeder") else "instrument"):
+            if t["kind"] != ("power" if c["kind"] in POWER_KINDS else "instrument"):
                 continue
             if t["role"] == "trunk":
                 # the cable uses the trunk piece when it is on its route
@@ -287,7 +292,111 @@ def check(prj, routes, std, svc) -> list:
             add("error", t["id"], f"{t['id']}: {len(t['cables'])} cables do not fit the widest tray (900 mm) at 40 % fill")
         if t.get("fill_pct", 0) > FILL_MAX * 100 + 1e-6 and not t.get("overfull"):
             add("error", t["id"], f"{t['id']}: fill {t['fill_pct']} % > {FILL_MAX * 100:.0f} %")
+    items += check_extra(prj, routes, std, svc)
     nd = len(svc.get("trays", {}).get("duct_consumers", []))
     if nd:
         add("warning", "trays", f"{nd} consumer(s) have no clear tray route and are fed through the underground duct bank")
+    return items
+
+
+# ---------------------------------------------------------------------------------------------- cable classes, covers, fittings, fire stops, BOM
+def cable_class(c, itype):
+    if c["kind"] == "power":
+        return "MV power" if c.get("volt", 0) >= 1000 else "LV power"
+    if c["kind"] in ("lighting feeder", "heat trace feeder"):
+        return "LV power"
+    if c["kind"] == "control cable":
+        return "non-IS control 24 V"
+    if c["kind"] == "instrument multicable":
+        return "IS signal"
+    return "non-IS 24 V (F&G / SIS)" if itype in ("GD", "FD", "MCP", "XV") else "IS signal"
+
+
+def enhance(prj, routes, svc):
+    """Cable classes with dividers, bend-radius check, fitting schedule, covers, fire stops at the building entry and the tray bill of quantities."""
+    tr = svc.get("trays") or {}
+    trays = tr.get("trays", [])
+    if not trays:
+        return
+    cables = {c["tag"]: c for c in svc["electrical"]["cables"]}
+    itype = {i["tag"]: i["type"] for i in svc.get("instruments", [])}
+    for c in cables.values():
+        c["class"] = cable_class(c, itype.get(c["from"], ""))
+    for t in trays:
+        cl = sorted({cables[x]["class"] for x in t["cables"] if x in cables})
+        t["classes"] = cl
+        t["dividers"] = max(0, len(cl) - 1)
+        t["cover"] = "solid, stainless fixings" if t["kind"] == "power" else "louvred (instrument, sun shade)"
+        bend = max([MIN_BEND_D[t["kind"]] * cables[x].get("od_mm", 20.0) for x in t["cables"] if x in cables], default=0.0)
+        t["min_bend_mm"] = round(bend)
+    # fittings: end points shared by several trays
+    pts: dict = {}
+    for t in trays:
+        for end in (t["a"], t["b"]):
+            pts.setdefault(tuple(round(v / 50.0) for v in end), []).append(t)
+    fittings = []
+    for k, ts in pts.items():
+        if len(ts) < 2:
+            continue
+        n = len(ts)
+        dirs = set()
+        for t in ts:
+            d = [t["b"][i] - t["a"][i] for i in range(3)]
+            dirs.add(max(range(3), key=lambda i: abs(d[i])))
+        if n == 2 and len(dirs) == 1:
+            kind = "straight joint"
+        elif n == 2:
+            kind = "vertical riser bend" if 2 in dirs else "horizontal bend 90"
+        elif n == 3:
+            kind = "tee"
+        else:
+            kind = "cross"
+        w = max(t["w"] for t in ts)
+        need = max([t["min_bend_mm"] for t in ts] + [0])
+        rad = next((r for r in (300.0, 600.0, 900.0, 1200.0) if r >= need), 1200.0) if kind in ("horizontal bend 90", "vertical riser bend") else 0.0
+        fittings.append({"kind": kind, "at": [k_ * 50.0 for k_ in k], "width": w, "radius_mm": rad,
+                         "trays": [t["id"] for t in ts], "radius_ok": rad == 0.0 or rad >= need})
+    tr["fittings"] = fittings
+    # fire stops where the trunks enter the building, and covers
+    b = svc.get("building") or {}
+    stops = []
+    if b:
+        ent = b["cable_entry"]
+        for t in trays:
+            if t["role"] == "trunk" and min(math.dist(t["a"][:2], ent[:2]), math.dist(t["b"][:2], ent[:2])) < 5000.0:
+                stops.append({"tray": t["id"], "kind": "fire stop (MCT frame, 120 min)", "at": [ent[0], ent[1], t["a"][2]], "w": t["w"], "depth": t["depth"]})
+    tr["fire_stops"] = stops
+    # BOM
+    bom: dict = {}
+    for t in trays:
+        if t["role"] == "drop":
+            L = abs(t["a"][2] - t["b"][2]) / 1000.0
+        else:
+            L = math.dist(t["a"], t["b"]) / 1000.0
+        key = (f"{t['kind']} ladder tray {t['w']:.0f} x {t['depth']:.0f}", "m")
+        bom[key] = bom.get(key, 0.0) + L
+        ck = (f"cover for {t['w']:.0f} mm tray ({t['cover'].split(',')[0]})", "m")
+        bom[ck] = bom.get(ck, 0.0) + L
+        if t["dividers"]:
+            dk = ("longitudinal divider", "m")
+            bom[dk] = bom.get(dk, 0.0) + L * t["dividers"]
+    for f in fittings:
+        k = (f"{f['kind']} {f['width']:.0f} mm, R{f['radius_mm']:.0f}" if f["radius_mm"] else (f"splice plate {f['width']:.0f} mm" if f["kind"] == "straight joint" else f"{f['kind']} {f['width']:.0f} mm"), "no")
+        bom[k] = bom.get(k, 0.0) + 1
+    for sp in tr.get("supports", []):
+        k = (sp["kind"], "no")
+        bom[k] = bom.get(k, 0.0) + 1
+    for s in stops:
+        k = (s["kind"], "no")
+        bom[k] = bom.get(k, 0.0) + 1
+    tr["bom"] = [{"item": a, "unit": u, "qty": round(q, 1)} for (a, u), q in sorted(bom.items())]
+
+
+def check_extra(prj, routes, std, svc) -> list:
+    from ..model import QCItem
+    items = []
+    for f in (svc.get("trays") or {}).get("fittings", []):
+        if not f["radius_ok"]:
+            items.append(QCItem(check="cable_trays", severity="warning", subject=f["trays"][0], message=f"{f['kind']} at {f['at'][:2]}: radius {f['radius_mm']:.0f} mm is less than the cable minimum bend radius - use a larger radius fitting",
+                                key=f"cable_trays|bend|{f['trays'][0]}|{f['at']}"))
     return items

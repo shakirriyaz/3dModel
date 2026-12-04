@@ -24,9 +24,15 @@ IfcDuctSegment, IfcFooting, ...) and DXF layers `SVC-*`. Everything is **rule-ba
   3 D / 2 D with a magnetic / Coriolis meter when the line is too short), junction boxes at grade, instrument index, clash-free bodies.
 * **Electrical** (`electrical.py`): control / substation building outside the process area (>= 15 m, placeholder), motor kW from the hydraulics (or the discharge size), 400 V / 6.6 kV,
   full-load current, XLPE cable sizing (current with derating, running <= 3 % and starting <= 15 % voltage drop, real routed lengths), instrument pairs and multicables with spares,
-  light masts and feeders, transformer size, Ex basis (placeholder). Not modelled: short circuit, protection settings, earth-fault loop, switchgear design.
+  light masts (lumen method, 20 lux target) and feeders, transformer size.
+* **Instrument systems** (`hookups.py`): hook-ups (orifice flange + 3-valve manifold + impulse tubing, root valves, thermowells, positioners; tubing-length checks), PSV inlet / tail pipe, analysers with shelters (sample line <= 15 m),
+  fire & gas detectors (gas 2 within 8 m of every equipment, flame 2 views, manual call points), SIS 2oo3 level / pressure transmitters + shutdown valve with a cause & effect matrix (**SIL is not verified**),
+  datasheets, I/O list with card / channel allocation and 20 % spare, loop diagrams (`loop_diagrams.html`).
+* **Electrical protection** (`protection.py`): short-circuit levels and switchgear kA, starter type and protection settings, cable thermal withstand (size upgrade), earth-fault loop check, termination schedule
+  (glands / lugs), local control stations with E-stop, heat tracing (watt density, circuits, power boxes, feeders), hazardous-area zones (placeholder, building outside check), single-line diagram (`single_line_diagram.svg`).
+  Not modelled: arc flash, motor starting studies, selectivity curves, fuse let-through curves.
 * **Cable trays** (`trays.py`): power and instrument trunks along the rack (outrigger brackets) or at low level, branches to every consumer by the shortest clear path (over the rack
-  too), 300 mm power / instrument segregation, 40 % fill, widths 150-900, support spacing <= 3 m; consumers without a clear route are fed through the duct bank.
+  too), 300 mm power / instrument segregation, cable classes (LV / MV, IS / non-IS, control) with dividers, covers, fittings with bend radius from the cables, fire stops at the building entry, tray BOM, 40 % fill, widths 150-900, support spacing <= 3 m; consumers without a clear route are fed through the duct bank.
 * **HVAC** (`hvac.py`): building cooling load, package AHUs N+1, supply trunk / branches / diffusers at ceiling level, outside air + control-room pressurisation, fan power, velocity and
   headroom checks. Not modelled: psychrometrics, return / extract, fire dampers, chilled-water plant.
 * **Underground** (`underground.py`): foundation pads (rack / support columns, stanchions, equipment), oily-water drains with falls, manholes and sump (routed round the pads),
@@ -293,5 +299,5 @@ Without it, STEP is skipped with a clear message; everything else still runs.
 2. Reference-deliverable matching: drawing / isometric / BOM formats to your standard (needs your reference set).
 3. API 610 / 617 / 661 nozzle rules and local shell stress (WRC 107 / 297) - need the standards' tables; buried pipe; fluid-structure interaction and cavitation in the surge model; two-phase / flashing relief; relief-network calculations.
 4. Layout engine that uses the spacing table and the maintenance zones; PDF recognition with symbol detection for scanned drawings.
-5. Detailed design of the services (loop diagrams, short circuit / protection, psychrometrics, soil / piling, hydraulic networks); structural analysis beyond the member checks.
+5. Detailed design of the services (SIL verification, relay settings / selectivity, arc flash, psychrometrics, soil / piling, hydraulic networks); structural analysis beyond the member checks.
 6. Multi-node deployment (job queue, PostgreSQL), desktop / mobile packaging.

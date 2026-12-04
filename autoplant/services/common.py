@@ -97,3 +97,14 @@ def manhattan(a, b, first="x"):
 
 def length(pts):
     return sum(math.dist(p, q) for p, q in zip(pts, pts[1:]))
+
+
+def clear_spot(space, cx, cy, sx, sy, height, margin=300.0, max_ring=40, step=500.0, z0=0.0):
+    """Nearest free footprint (sx x sy) to (cx, cy) on a `step` grid, as (x, y, box) or None."""
+    for r in range(0, max_ring):
+        for dx, dy in sorted({(a, b) for a in range(-r, r + 1) for b in range(-r, r + 1) if max(abs(a), abs(b)) == r}, key=lambda t: (abs(t[0]) + abs(t[1]), t)):
+            x, y = round(cx / step) * step + dx * step, round(cy / step) * step + dy * step
+            b = box((x - sx / 2, y - sy / 2, z0), (x + sx / 2, y + sy / 2, z0 + height))
+            if space.clear(b, margin):
+                return x, y, b
+    return None

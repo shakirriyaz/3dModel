@@ -97,7 +97,8 @@ def generate(prj, routes, std, space: Space, building: dict, inst: list, jbs: li
     # light masts on the long edges of the equipment rows, 25 m pitch
     lo = [min(e.box()[0][k] for e in prj.equipment) for k in range(2)]
     hi = [max(e.box()[1][k] for e in prj.equipment) for k in range(2)]
-    pitch = 25000.0
+    from .protection import mast_pitch
+    pitch = mast_pitch(prj)
     k = 0
     for y in (lo[1] - 3000.0, hi[1] + 3000.0):
         x = math.ceil(lo[0] / pitch) * pitch

@@ -19,12 +19,22 @@ def layers(prj) -> dict:
     ins = {"label": "instruments", "boxes": [], "paths": []}
     for i in s.get("instruments", []):
         if i.get("body"):
-            ins["boxes"].append([i["body"][0], i["body"][1], "#ff4d4d" if i["access"] == "none" else "#2fb4a8"])
+            col = "#ff4d4d" if i["access"] == "none" else {"GD": "#e8892b", "FD": "#e8452b", "MCP": "#d62b2b", "XV": "#b05fd6", "AT": "#6fd0c0"}.get(i["type"], "#2fb4a8")
+            ins["boxes"].append([i["body"][0], i["body"][1], col])
+            if i.get("post"):
+                ins["boxes"].append([i["post"][0], i["post"][1], "#7f8794"])
             c = [(i["body"][0][k] + i["body"][1][k]) / 2 for k in range(3)]
             ins["paths"].append([[i["tap"], c], 8, "#2fb4a8"])
     for j in s.get("junction_boxes", []):
         if j.get("body"):
             ins["boxes"].append([j["body"][0], j["body"][1], "#e0a030"])
+    for a in (s.get("instrument_systems") or {}).get("analysers", []):
+        ins["boxes"].append([a["shelter_box"][0], a["shelter_box"][1], "#cfd8dc"])
+    for l in s.get("lcs", []):
+        ins["boxes"].append([l["body"][0], l["body"][1], "#4caf50"])
+    for h in s.get("heat_tracing", []):
+        if h.get("body"):
+            ins["boxes"].append([h["body"][0], h["body"][1], "#ff9f43"])
     for m in (s.get("electrical") or {}).get("masts", []):
         ins["boxes"].append([m["body"][0], m["body"][1], "#c9c24a"])
     L["instruments"] = ins
@@ -61,6 +71,19 @@ def layers(prj) -> dict:
             p = f["pos"]
             h["boxes"].append([[p[0] - 200, p[1] - 200, p[2] - 40], [p[0] + 200, p[1] + 200, p[2]], "#eef3f6"])
         L["hvac"] = h
+    hz = s.get("hazardous") or {}
+    if hz.get("zones"):
+        zl = {"label": "hazardous zones (placeholder)", "boxes": [], "paths": []}
+        for z in hz["zones"]:
+            lo, hi = z["lo"], z["hi"]
+            col = "#ff5252" if z["zone"] == 1 else "#ffd24d"
+            c = [[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]]
+            for k in range(4):
+                a, b = c[k], c[(k + 1) % 4]
+                zl["paths"].append([[[a[0], a[1], lo[2]], [b[0], b[1], lo[2]]], 20.0, col])
+                zl["paths"].append([[[a[0], a[1], hi[2]], [b[0], b[1], hi[2]]], 20.0, col])
+                zl["paths"].append([[[a[0], a[1], lo[2]], [a[0], a[1], hi[2]]], 20.0, col])
+        L["hazardous"] = zl
     ug = s.get("underground") or {}
     u = {"label": "underground (drains, fire water, duct bank, earth)", "boxes": [], "paths": []}
     for d in ug.get("drains", []):

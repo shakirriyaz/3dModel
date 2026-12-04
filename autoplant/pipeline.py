@@ -144,6 +144,9 @@ def run(prj: Project, outdir: str, outputs=None, standard: str | None = None, ke
             from .stress import report as st_report
             with open(out(name + ".csv"), "w") as f:
                 f.write(st_report.csv_text(rows_))
+        for name, text in (prj.services.get("documents") or {}).items():
+            with open(out(name), "w") as f:
+                f.write(text)
     if "pcf" in outputs:
         from .export import pcf as x_pcf
         os.makedirs(os.path.join(outdir, "pcf"), exist_ok=True)

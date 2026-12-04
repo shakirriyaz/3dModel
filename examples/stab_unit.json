@@ -39,7 +39,8 @@
     2200,
     16000
    ],
-   "operating_pressure_bar": 6
+   "operating_pressure_bar": 6,
+   "sis": true
   },
   {
    "id": "E-201",
@@ -238,7 +239,8 @@
    ],
    "design_temp_c": 140,
    "design_pressure_bar": 10,
-   "insulation_mm": 25
+   "insulation_mm": 25,
+   "heat_trace_c": 60
   },
   {
    "id": "L-1013",
@@ -249,7 +251,9 @@
    "service": "flash gas",
    "valves": [],
    "design_temp_c": 90,
-   "design_pressure_bar": 10
+   "design_pressure_bar": 10,
+   "heat_trace_c": 40,
+   "insulation_mm": 40
   }
  ]
 }
