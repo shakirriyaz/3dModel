@@ -32,12 +32,25 @@ def build_model(prj: Project, standard: str | None = None, keep: dict | None = N
         if prj.steel_code not in _codes.CODES:
             raise ValueError(f"steel_code {prj.steel_code!r} not supported; choose one of {_codes.CODES}")
         std = std.model_copy(update={"steel_code": prj.steel_code})
+    snap = prj.model_copy(deep=True) if keep is None else None
     layout.apply_templates(prj)
     layout.place_equipment(prj, std)
     layout.auto_nozzles(prj, std)
     rack.finalize(prj, std)
     router = routing.Router(prj, std)
     routes = router.route_all(keep=keep)
+    if snap is not None and any(r.status != "routed" for r in routes.values()) and (std.exchanger_pull_clear or std.pump_suction_straight_d > 0):
+        # the layout rules for tube-bundle pull-out and the pump suction straight run left a line unroutable: lay the plant out again without them
+        for k in type(prj).model_fields:
+            setattr(prj, k, getattr(snap, k))
+        std = std.model_copy(update={"exchanger_pull_clear": False, "pump_suction_straight_d": 0.0})
+        prj.notes = list(prj.notes) + ["layout re-run without the exchanger tube-pull clearance and the pump suction straight run: the plant was too congested to route with them"]
+        layout.apply_templates(prj)
+        layout.place_equipment(prj, std)
+        layout.auto_nozzles(prj, std)
+        rack.finalize(prj, std)
+        router = routing.Router(prj, std)
+        routes = router.route_all(keep=keep)
     prj.supports = supports.generate(prj, routes, std)
     prj._stress = None
     if std.stress_enabled and prj.supports:
