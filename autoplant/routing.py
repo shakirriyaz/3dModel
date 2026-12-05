@@ -62,6 +62,7 @@ class Router:
     # ------------------------------------------------------------------
     def _prep(self):
         p, s = self.g.p, self.std
+        relaxed = getattr(self, "relaxed", set())
         for ln in self.prj.lines:
             dm = self.prj.dims(ln)
             r = dm.r
@@ -76,7 +77,7 @@ class Router:
                 pos = e.nozzle_pos(nz)
                 d = DIRS[nz.direction]
                 need = max(dm.takeoff + s.weld_gap, r + s.equip_clearance + 2 * p)
-                if iend == 1 and e.kind == "pump":
+                if iend == 1 and e.kind == "pump" and ln.id not in relaxed:
                     need = max(need, dm.takeoff + s.pump_suction_straight_d * dm.od)     # straight run before the suction flange
                 if ln.is_stub:
                     need = max(need, self.STUB_LENGTH)      # reserve the whole boundary stub
@@ -116,7 +117,7 @@ class Router:
             lo, hi = e.box()
             paint(lo, hi, r + s.equip_clearance + half)
             for name_, mlo, mhi, _ in __import__("autoplant.pipework", fromlist=["x"]).maintenance_boxes(e, s):
-                if name_ == "tube bundle pull-out" and s.exchanger_pull_clear:
+                if name_ == "tube bundle pull-out" and s.exchanger_pull_clear and ln.id not in getattr(self, "relaxed", ()):
                     paint(mlo, mhi, r)
         for _, lo, hi in self.steel:
             paint(lo, hi, r + 25.0 + half)
@@ -134,6 +135,8 @@ class Router:
             for a, b in segs:
                 paint(tuple(min(a[i], b[i]) for i in range(3)), tuple(max(a[i], b[i]) for i in range(3)), infl,
                       sarr if (soft and pts is not None) else arr)
+        for a, b in getattr(self, "_avoid", {}).get(ln.id, ()):          # legs of an earlier attempt that this line crossed itself on
+            paint(tuple(min(a[i], b[i]) for i in range(3)), tuple(max(a[i], b[i]) for i in range(3)), r + half, arr)
         return arr, sarr
 
     # ------------------------------------------------------------------
@@ -196,6 +199,13 @@ class Router:
         return (p0, s0, dn0, L0), (p1, s1, dn1, L1), r, min_leg, R
 
     def route_line(self, ln, routed_pts, soft=False) -> Route:
+        self.__dict__.setdefault("_avoid", {})[ln.id] = []
+        try:
+            return self._route_line(ln, routed_pts, soft)
+        finally:
+            self._avoid[ln.id] = []
+
+    def _route_line(self, ln, routed_pts, soft=False) -> Route:
         """soft=False: other pipes are hard obstacles (one 8 m-margin window, cheap to fail).
         soft=True: routed pipes are passable at a high cost (congestion-tolerant, wide window);
         the caller rips up whichever lines the result runs through."""
@@ -206,7 +216,20 @@ class Router:
                              max(0, math.ceil((min_leg - L1) / g.p)), R, soft)
         if cells is None:
             return Route(line_id=ln.id, status="failed", note="no feasible path on grid")
-        return self._finish(ln, cells, p0, p1, s0, s1, r, g)
+        rt = self._finish(ln, cells, p0, p1, s0, s1, r, g)
+        if rt.status == "routed" and not self._self_free(rt.points, self.prj.dims(ln).rc, __import__("autoplant.pipework", fromlist=["x"])):
+            # the grid search can cross its own earlier leg: forbid the crossed leg and search again (bounded)
+            av = self.__dict__.setdefault("_avoid", {}).setdefault(ln.id, [])
+            if len(av) < 6:
+                pts = rt.points
+                boxes = [__import__("autoplant.pipework", fromlist=["x"])._seg_box(a, b, self.prj.dims(ln).rc) for a, b in zip(pts, pts[1:])]
+                for i in range(len(boxes)):
+                    hit = next((j for j in range(i + 2, len(boxes)) if all(boxes[i][0][k] < boxes[j][1][k] and boxes[j][0][k] < boxes[i][1][k] for k in range(3))), None)
+                    if hit is not None:
+                        cx = tuple((max(boxes[i][0][k], boxes[hit][0][k]) + min(boxes[i][1][k], boxes[hit][1][k])) / 2 for k in range(3))
+                        av.append((cx, cx))
+                        return self._route_line(ln, routed_pts, soft)
+        return rt
 
     # ---------------- pipe-rack-first routing ----------------
     def _self_clear(self, pts, r) -> bool:
@@ -223,6 +246,15 @@ class Router:
                     hh = [max(a[k], b[k]) + r for k in range(3)]
                     if all(min(c[k], d[k]) < hh[k] and max(c[k], d[k]) > hl[k] for k in range(3)):
                         return False
+        return True
+
+    @staticmethod
+    def _self_free(pts, r, pw) -> bool:
+        boxes = [pw._seg_box(a, b, r) for a, b in zip(pts, pts[1:])]
+        for i in range(len(boxes)):
+            for j in range(i + 2, len(boxes)):
+                if all(boxes[i][0][k] < boxes[j][1][k] and boxes[j][0][k] < boxes[i][1][k] for k in range(3)):
+                    return False
         return True
 
     def route_via_rack(self, ln, pts) -> Route | None:
@@ -464,6 +496,30 @@ class Router:
         return out
 
     def route_all(self, reroute_factor: int = 4, keep: dict | None = None) -> dict[str, Route]:
+        """Route; a line that cannot be routed is retried once with the soft rules relaxed (pump suction straight run, exchanger tube-pull zone)."""
+        self.relaxed = set()
+        routes = self._route_all(reroute_factor, keep)
+        pw = __import__("autoplant.pipework", fromlist=["x"])
+        by_id = {l.id: l for l in self.prj.lines}
+        for _ in range(3):
+            failed = {l for l, r in routes.items() if r.status != "routed"}
+            for l, r in routes.items():                               # a route that passes through itself is as good as a failed one
+                if r.status == "routed" and not self._self_free(r.points, self.prj.dims(by_id[l]).rc, pw):
+                    failed.add(l)
+            if not failed or not (self.std.exchanger_pull_clear or self.std.pump_suction_straight_d > 0):
+                break
+            self.relaxed |= failed | {l.id for l in self.prj.lines if l.branch_of in failed}
+            self._prep()
+            kept = {l: r for l, r in routes.items() if r.status == "routed" and l not in failed and l not in self.relaxed}
+            routes = self._route_all(reroute_factor, kept)
+        for l in self.relaxed:
+            r = routes.get(l)
+            if r is not None and r.status == "routed" and "relaxed" not in r.note:
+                r.note = (r.note + "; " if r.note else "") + "soft rules relaxed to route (pump suction straight run / exchanger tube-pull zone)"
+        self.routes = routes
+        return routes
+
+    def _route_all(self, reroute_factor: int = 4, keep: dict | None = None) -> dict[str, Route]:
         """1) hard pass (headers big-first, stubs, then branches once their header exists).
         2) Every failed line is routed congestion-tolerantly (routed pipes passable at high cost);
         the lines it runs through (and their branches) are ripped up, the line is committed and the

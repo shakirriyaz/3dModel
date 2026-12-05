@@ -479,6 +479,9 @@ def generate(prj: Project, routes: dict[str, Route], std: Profile, only: set | N
                 kinds[k] = "anchor"
         if ln.supports_manual:
             kinds = [m.kind for m in man]
+        for s_ in S:                                             # every stanchion (valve stools included) must stand clear, else it needs steel
+            if round(s_, 1) not in forced and not clear_at(s_):
+                forced.add(round(s_, 1))
         out.extend(_finalize_line(prj, ln, rt, std, run, S, kinds, forced, offbeam, stool))
     _select_catalogue(prj, out)
     out.extend(snub_keep)
