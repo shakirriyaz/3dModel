@@ -29,6 +29,7 @@ class Level(BaseModel):
 
 class Equipment(BaseModel):
     id: str
+    description: str = ""             # free note (source, vendor items such as agitator / motor / platform)
     level: Optional[str] = None       # Level.id the equipment stands on (its base is the deck top); None = grade / free elevation
     kind: str = "generic"
     shape: Optional[Literal["box", "cylinder_v", "cylinder_h"]] = None
