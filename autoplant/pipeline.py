@@ -151,6 +151,9 @@ def run(prj: Project, outdir: str, outputs=None, standard: str | None = None, ke
             f.write(st_report.csv_text([{"platform": p["id"], "el_mm": p["el_mm"], "area_m2": p["area_m2"], "rail_m": p["rail_m"], "access": p["access"]["type"], "access_side": p["access"]["side"],
                                          "over_rack": p["over_rack"], "columns": len(p["columns"]), "weight_kg": p["weight_kg"],
                                          "serves": "; ".join(f"{s['line']} {s['valve']} (hw EL {s['hw_el']})" for s in p["serves"])} for p in prj.platforms]))
+        if prj.level_basis:
+            with open(out("level_basis.csv"), "w") as f:
+                f.write(st_report.csv_text(prj.level_basis))
         if prj.level_decks:
             from . import levels as _lvl
             with open(out("level_schedule.csv"), "w") as f:

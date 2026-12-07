@@ -295,3 +295,23 @@ def test_level_errors_reported():
     prj, _ = load_any("t.json", json.dumps(d).encode())
     std, routes, rep = build_model(prj)
     assert any(i.check == "levels" and i.severity == "error" and "L9" in i.message for i in rep.items)
+
+
+def test_levels_auto_assigned_from_flow():
+    """Without any `level`, gravity links put the sender above the receiver; pumps stay at grade; utility / vent lines do not count."""
+    import json
+    from autoplant.io_any import load_any
+    from autoplant.layout import apply_templates
+    d = {"name": "t", "standard": "generic", "levels_auto": True,
+         "equipment": [{"id": "V-1", "kind": "vessel_vertical", "size": [1500, 1500, 3000]}, {"id": "V-2", "kind": "vessel_vertical", "size": [1500, 1500, 3000]},
+                       {"id": "V-3", "kind": "vessel_vertical", "size": [1500, 1500, 3000]}, {"id": "P-1", "kind": "pump"}, {"id": "V-4", "kind": "vessel_vertical", "size": [1500, 1500, 3000]}],
+         "lines": [{"id": "L1", "from": "V-1", "to": "V-2", "nps": 3}, {"id": "L2", "from": "V-2", "to": "V-3", "nps": 3},
+                   {"id": "L3", "from": "V-3", "to": "P-1", "nps": 3}, {"id": "L4", "from": "V-4", "to": "V-3", "nps": 2, "service": "VENT"}]}
+    prj, _ = load_any("t.json", json.dumps(d).encode())
+    apply_templates(prj)
+    lv = {e.id: e.level for e in prj.equipment}
+    assert lv["V-3"] is None and lv["P-1"] is None and lv["V-4"] is None      # grade
+    assert lv["V-2"] == "L1" and lv["V-1"] == "L2"
+    z = {l.id: l.elevation for l in prj.levels}
+    assert z["L2"] > z["L1"] > 0
+    assert {b["item"] for b in prj.level_basis} >= {"V-1", "V-2", "V-3"}

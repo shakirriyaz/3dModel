@@ -15,6 +15,9 @@ for r in rows:
         v = r[k]
         if tag(v) and v not in eq:
             eq[v] = {"id": v, "kind": KIND.get(tag(v), "generic"), "area": "Unit 012 (DRAFT)"}
+# lines I read as gas / vapour / dust carriers (no gravity head): everything into the blower KOD V-004, the cyclone and scrubber gas path, the filter-vessel V-014 gas path
+GAS_TO = {"V-004", "X-003", "V-014"}
+GAS_PAIRS = {("X-003", "GN-005A"), ("GN-005A", "X-005"), ("V-013", "X-003"), ("X-004", "V-014")}
 lines, seen = [], set()
 for r in rows:
     f, t = r["from"], r["to"]
@@ -26,7 +29,8 @@ for r in rows:
     except ValueError: nps = 2.0
     m = re.search(r"-([A-Z]+)-012-", r["line_number"])
     lines.append({"id": f"L-{len(lines)+1:03d}", "from": f, "to": t, "nps": nps, "spec": "A1",
-                  "service": (m.group(1) if m else "process"), "valves": [],
+                  "service": "GAS" if (t in GAS_TO or (f, t) in GAS_PAIRS) else ("RELIEF" if re.search(r"psv|relief", r["note"], re.I) else "VENT" if re.search(r"vent|atmosphere", r["note"], re.I)
+                              else "GAS" if re.search(r"\bgas\b|header", r["note"], re.I) else (m.group(1) if m else "process")), "valves": [],
                   "design_temp_c": 60, "design_pressure_bar": 10})
 deg = {}
 for l in lines:

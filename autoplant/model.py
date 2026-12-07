@@ -156,6 +156,8 @@ class Project(BaseModel):
     cycles: int = 7000                      # full thermal cycles over the life (B31.3 stress range reduction factor f = 6 N^-0.2, 1.0 up to 7000)
     joints_auto: bool = False               # when loops cannot fix an expansion overstress, try an axial expansion joint with main anchors
     spacing_table: dict = {}                # overrides of the safety-distance table (m): {"a|b": distance}
+    levels_auto: bool = False               # derive the decks and the deck of each item from the process (gravity flow, pumps at grade) - see autoplant.levels.auto_assign
+    level_basis: list[dict] = []            # runtime: why each item is where it is (auto level assignment)
     levels: list[Level] = []                # multi-storey structure: deck levels (see autoplant.levels)
     tower_width: float = 8000.0             # plan width (short side) of the multi-storey structure (mm); grows if one item is wider
     tower_bay: float = 6000.0               # max column spacing along the structure perimeter (mm)

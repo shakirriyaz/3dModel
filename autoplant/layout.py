@@ -25,6 +25,9 @@ def _max_od(prj: Project) -> dict:
 
 def apply_templates(prj: Project):
     mod = _max_od(prj)
+    if prj.levels_auto:
+        from . import levels as _lva
+        _lva.auto_assign(prj)
     for e in prj.equipment:
         shape, size, elev = EQUIP_TEMPLATES.get(e.kind, EQUIP_TEMPLATES["generic"])
         e.shape = e.shape or shape

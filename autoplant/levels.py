@@ -10,7 +10,7 @@ Not modelled (PLACEHOLDER): interior columns, braced bays, stair landings, grati
 crane and monorail beams, lateral stability of the tower (use steel_detail for bracing of the platforms only)."""
 from __future__ import annotations
 import math
-from .model import Project, QCItem
+from .model import Project, QCItem, Level
 
 COL = 300.0
 BEAM_D = 300.0
@@ -289,3 +289,84 @@ def steel_rows(prj: Project, std) -> list[dict]:
             rows.append({"member": c["id"], "kind": "tower column", "section": name or "NONE", "length_mm": round(H), "util": round(u, 2), "governing": "axial + bending",
                          "load_kN": round(Nc / 1000, 1), "mass_kg": round(mass_per_m(name) * H / 1000, 1) if name else 0.0, "count": 1})
     return rows
+
+
+# ------------------------------------------------------------------ automatic level assignment (process logic)
+UTILITY = {"RELIEF", "VENT", "GAS", "N", "WS", "WDM", "FL", "AC", "A", "IA", "PA", "CW", "CWS", "CWR", "LS", "MS", "SC", "DR", "VT", "FW", "FG"}
+GRADE_KINDS = {"pump", "tank"}                    # always at grade (rotating / very heavy / ground-supported)
+MIN_DECK_GAP = 4500.0
+HEADROOM_UNDER_DECK = 2500.0                      # clear height under the framing for the equipment standing below, plus access
+
+
+def auto_assign(prj: Project, max_decks: int = 4):
+    """Choose the decks and the deck of every item that has no `level` yet, from the flow sheet:
+    * pumps and tanks stand at grade; so does everything with no gravity link;
+    * a line that joins two items WITHOUT a pump in between (process service, not utility / vent) is a gravity link: the sending item must stand above the receiver -
+      items are ranked by the longest chain of gravity links below them (rank 0 = no gravity receiver below = grade);
+    * deck k is high enough to leave the headroom under it for the tallest item standing on the deck below.
+    Items with `level` or a fixed `elevation` are left as given. Loops (recycles) are cut at the back edge. Assumes the P&ID line direction is the flow direction.
+    The result is a PROCESS-BASED first arrangement, not a validated design: NPSH, relief, drainage falls, maintenance cranes and the layout of the real unit still need the engineer."""
+    from .model import split_ref
+    eqs = {e.id: e for e in prj.equipment}
+    free = [e for e in prj.equipment if e.level is None and e.elevation is None and e.position is None]
+    if not free or prj.levels:
+        return
+    fid = {e.id for e in free}
+    out: dict[str, set] = {i: set() for i in fid}
+    why: dict[tuple, str] = {}
+    for ln in prj.lines:
+        a, b = split_ref(ln.from_)[0], (split_ref(ln.to)[0] if not ln.to.startswith("@") else None)
+        if a not in eqs or b not in eqs or a == b:
+            continue
+        if (ln.service or "").upper() in UTILITY:
+            continue
+        if eqs[a].kind == "pump" or eqs[b].kind == "pump":
+            continue                                           # pumped: the pump decides the head, not the elevation
+        if a in fid and b in fid:
+            out[a].add(b)
+            why[(a, b)] = ln.id
+    # cut loops (DFS back edges), then rank = longest path of gravity links below the item
+    state, rank = {}, {}
+
+    def visit(n):
+        state[n] = 1
+        for m in sorted(out[n]):
+            if state.get(m) == 1:
+                out[n].discard(m)
+            elif state.get(m) is None:
+                visit(m)
+        state[n] = 2
+    for n in sorted(fid):
+        if state.get(n) is None:
+            visit(n)
+
+    def r(n):
+        if n not in rank:
+            rank[n] = 0 if not out[n] else 1 + max(r(m) for m in out[n])
+        return rank[n]
+    for n in fid:
+        r(n)
+    for e in free:
+        if e.kind in GRADE_KINDS:
+            rank[e.id] = 0
+    top = min(max(rank.values(), default=0), max_decks)
+    if top == 0:
+        return
+    h = lambda i: eqs[i].size[2] if eqs[i].size else 3000.0     # sizes may still be unset (templates run after): fall back to a typical height
+    elev, base_of = {0: 0.0}, {}
+    for k in range(1, top + 1):
+        below = [i for i in fid if min(rank[i], top) == k - 1]
+        need = max([h(i) for i in below], default=0.0) + HEADROOM_UNDER_DECK
+        elev[k] = elev[k - 1] + max(MIN_DECK_GAP, math.ceil(need / 500.0) * 500.0)
+    prj.levels = [Level(id=f"L{k}", elevation=elev[k], name=f"Deck {k}") for k in range(1, top + 1)]
+    prj.level_basis = []
+    for e in free:
+        k = min(rank[e.id], top)
+        if k > 0:
+            e.level = f"L{k}"
+        recv = sorted(out[e.id])
+        why_ = (f"feeds {', '.join(recv)} by gravity (line {', '.join(why[(e.id, m)] for m in recv[:3])}) - stands above them" if recv else
+                ("pump / tank: at grade" if e.kind in GRADE_KINDS else "no gravity receiver below it: at grade"))
+        prj.level_basis.append({"item": e.id, "level": e.level or "grade", "elevation_mm": elev[k] if k else 0.0, "rank": rank[e.id], "basis": why_})
+    prj.notes = list(prj.notes) + [f"levels derived from the flow sheet (gravity links, pumps at grade): {top} deck(s) at EL " + ", ".join(f"{elev[k]:.0f}" for k in range(1, top + 1))
+                                    + " - process-based first arrangement, to be confirmed by the process / piping engineer"]
