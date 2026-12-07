@@ -45,11 +45,23 @@ def foundations(prj, svc) -> list:
             continue
         cx, cy = (mem[0][0] + mem[1][0]) / 2, (mem[0][1] + mem[1][1]) / 2
         out.append({"id": f"FN-{c}", "for": c, "lo": [cx - side / 2, cy - side / 2, -PAD_DEPTH], "hi": [cx + side / 2, cy + side / 2, -PAD_DEPTH + PAD_T], "side_mm": side, "load_kN": round(N / 1000.0, 1)})
+    rows_ = {r.get("member"): r for r in (getattr(prj, "_steel", None) or [])}
+    for d in prj.level_decks:                                    # footings under the ground-storey columns of the multi-storey structure
+        for c in d["columns"]:
+            if c["lo"][2] > 0:
+                continue
+            N = (rows_.get(c["id"], {}).get("load_kN") or 100.0) * 1000.0 + 10000.0
+            side = max(1000.0, math.ceil(math.sqrt(N / (BEARING_KPA * 1000.0)) * 1000.0 / 100.0) * 100.0)
+            cx, cy = (c["lo"][0] + c["hi"][0]) / 2, (c["lo"][1] + c["hi"][1]) / 2
+            out.append({"id": f"FN-{c['id']}", "for": c["id"], "lo": [cx - side / 2, cy - side / 2, -PAD_DEPTH], "hi": [cx + side / 2, cy + side / 2, -PAD_DEPTH + PAD_T], "side_mm": side, "load_kN": round(N / 1000.0, 1)})
     for e in prj.equipment:
+        if e.level and e.elevation and e.elevation > 0:           # on a deck: carried by the structure, no foundation of its own
+            continue
         (x0, y0, _), (x1, y1, _) = e.box()
         out.append({"id": f"FN-{e.id}", "for": e.id, "lo": [x0 - 500.0, y0 - 500.0, -PAD_DEPTH], "hi": [x1 + 500.0, y1 + 500.0, -PAD_DEPTH + PAD_T], "side_mm": max(x1 - x0, y1 - y0) + 1000.0, "load_kN": None})
     for s in prj.supports:                                       # stanchions / sleepers: pad under each
-        if s.mounting in ("stanchion", "sleeper"):
+        from .. import levels as _lv
+        if s.mounting in ("stanchion", "sleeper") and _lv.floor_z(prj, s.pos) == 0.0:
             N = max(s.load_op_n, s.load_hydro_n) + 5000.0
             side = max(500.0, math.ceil(math.sqrt(N / (BEARING_KPA * 1000.0)) * 1000.0 / 100.0) * 100.0)
             out.append({"id": f"FN-{s.id}", "for": s.id, "lo": [s.pos[0] - side / 2, s.pos[1] - side / 2, -PAD_DEPTH + 300.0], "hi": [s.pos[0] + side / 2, s.pos[1] + side / 2, -PAD_DEPTH + 300.0 + PAD_T], "side_mm": side, "load_kN": round(N / 1000.0, 1)})

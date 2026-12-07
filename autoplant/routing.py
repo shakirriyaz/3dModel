@@ -55,7 +55,8 @@ class Router:
         self.prj, self.std = prj, std
         self.g = Grid(prj)
         self.routes: dict[str, Route] = {}
-        self.steel = rackmod.boxes(prj)
+        from . import levels as _lv
+        self.steel = list(rackmod.boxes(prj)) + _lv.obstacles(prj)
         self.stubs: dict[str, tuple] = {}   # line -> (start_pt, start_stub, end_pt, end_stub, d_s, d_e, r)
         self._prep()
 

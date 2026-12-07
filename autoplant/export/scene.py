@@ -62,7 +62,7 @@ def scene_dict(prj: Project, routes: dict[str, Route], stamp: str, qc=None, bom=
     d = {"name": prj.name, "stamp": stamp, "equipment": eq, "lines": lines, "steel": steel, "supports": sup,
          "rack": {"bay": prj.rack.bay, "active": prj.rack.active},
          "stress_log": (prj._stress[1] if prj._stress is not None else []), "stress_nozzles": (st.nozzles if st else []),
-         "platforms": prj.platforms, "svc_layers": _svc_layers(prj), "detail": detail, "chainwheels": prj.chainwheels, "connections": sdl.get("connections", []), "steel_schedule": getattr(prj, "_steel", None) or [], "stress_on": bool(st and st.lines), "autofix": prj.stress_autofix, "autoloops": prj.stress_autoloops, "springs_auto": prj.springs_auto, "snubbers_auto": prj.snubbers_auto, "seismic_g": prj.seismic_g, "psv_thrust": prj.psv_thrust, "wind_speed": prj.wind_speed_ms, "stress_code": prj.stress_code, "joints": (st.joints if st else []), "response_spectrum": prj.response_spectrum, "rs_damping": prj.rs_damping, "rs_spectrum": prj.rs_spectrum, "modal": (st.modal if st else []), "transient_events": prj.transients, "transients": (st.transients if st else []), "hydrotest": prj.hydrotest, "stress_external": (prj.stress_external or {}).get("source"),
+         "platforms": list(prj.platforms) + list(prj.level_decks), "svc_layers": _svc_layers(prj), "detail": detail, "chainwheels": prj.chainwheels, "connections": sdl.get("connections", []), "steel_schedule": getattr(prj, "_steel", None) or [], "stress_on": bool(st and st.lines), "autofix": prj.stress_autofix, "autoloops": prj.stress_autoloops, "springs_auto": prj.springs_auto, "snubbers_auto": prj.snubbers_auto, "seismic_g": prj.seismic_g, "psv_thrust": prj.psv_thrust, "wind_speed": prj.wind_speed_ms, "stress_code": prj.stress_code, "joints": (st.joints if st else []), "response_spectrum": prj.response_spectrum, "rs_damping": prj.rs_damping, "rs_spectrum": prj.rs_spectrum, "modal": (st.modal if st else []), "transient_events": prj.transients, "transients": (st.transients if st else []), "hydrotest": prj.hydrotest, "stress_external": (prj.stress_external or {}).get("source"),
          "failed": [{"id": k, "note": v.note} for k, v in routes.items() if v.status != "routed"]}
     if qc is not None:
         d["qc"] = json.loads(qc.model_dump_json())
@@ -201,7 +201,7 @@ function ladder(M,a,pl){const lo=a.lo,hi=a.hi,H=a.height,ax=(hi[0]-lo[0])>=(hi[1
  if(H>2300){for(let z=2300;z<H+900;z+=700)M.cyl(P(0,z,-40),P(0,z+18,-40),Math.max(W,400)*0.62,Math.max(W,400)*0.62,hex('#9aa4b0'),20,false);
   for(const w of [-W*0.42,0,W*0.42])M.cyl(P(w,2300,-40-W*0.5),P(w,H+900,-40-W*0.5),12,12,hex('#9aa4b0'),6,true);}}
 function steelPart(M,e){const id=e.id,lo=e.lo,hi=e.hi;
- const pm=/^(PL-\d+)-(RAIL\d+|DECK|STAIR|LADDER)$/.exec(id);
+ const pm=/^((?:PL|DK)-\d+)-(RAIL\d+|DECK|STAIR|LADDER)$/.exec(id);
  if(pm){const pl=(D.platforms||[]).find(p=>p.id===pm[1]);
   if(pm[2].startsWith('RAIL')){handrail(M,lo,hi);return;}
   if(pm[2]==='DECK'){M.box(lo,hi,hex('#9aa5b4'));return;}

@@ -20,8 +20,16 @@ class Nozzle(BaseModel):
     allow_moment_nm: Optional[float] = None
 
 
+class Level(BaseModel):
+    """One deck of the multi-storey structure (a tower of steel decks carrying equipment). elevation = top of deck (mm above grade); 0 = grade."""
+    id: str
+    elevation: float
+    name: str = ""
+
+
 class Equipment(BaseModel):
     id: str
+    level: Optional[str] = None       # Level.id the equipment stands on (its base is the deck top); None = grade / free elevation
     kind: str = "generic"
     shape: Optional[Literal["box", "cylinder_v", "cylinder_h"]] = None
     size: Optional[Vec] = None        # bounding box sx, sy, sz
@@ -148,6 +156,11 @@ class Project(BaseModel):
     cycles: int = 7000                      # full thermal cycles over the life (B31.3 stress range reduction factor f = 6 N^-0.2, 1.0 up to 7000)
     joints_auto: bool = False               # when loops cannot fix an expansion overstress, try an axial expansion joint with main anchors
     spacing_table: dict = {}                # overrides of the safety-distance table (m): {"a|b": distance}
+    levels: list[Level] = []                # multi-storey structure: deck levels (see autoplant.levels)
+    tower_width: float = 8000.0             # plan width (short side) of the multi-storey structure (mm); grows if one item is wider
+    tower_bay: float = 6000.0               # max column spacing along the structure perimeter (mm)
+    tower: dict = {}                        # runtime: plan extent of the multi-storey structure {x0,x1,y0,y1}
+    level_decks: list[dict] = []            # generated decks of the multi-storey structure (columns, beams, rails, stairs) - autoplant.levels
     platforms: list[dict] = []              # generated access platforms / ladders / stairs (autoplant.structure)
     platforms_auto: bool = True
     steel_detail: dict = {}                # base plates, bracing, stringers, connections (autoplant.steel_detail)

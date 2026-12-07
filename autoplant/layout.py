@@ -43,7 +43,11 @@ def apply_templates(prj: Project):
                 sx, sy, sz = max(sx, 4 * D), max(sy, 3 * D), max(sz, 2 * D)
             size = (sx, sy, sz)
         e.size = e.size or size
-        if e.elevation is None:
+        from . import levels as _lv
+        lev_z = _lv.elevation_of(prj, e)
+        if lev_z is not None:
+            e.elevation = lev_z                  # stands on its deck
+        elif e.elevation is None:
             e.elevation = elev
         e.size = tuple(_snap(s, 2 * prj.grid_pitch) or 2 * prj.grid_pitch for s in e.size)
         e.elevation = _snap(e.elevation, prj.grid_pitch)
@@ -51,12 +55,16 @@ def apply_templates(prj: Project):
 
 def place_equipment(prj: Project, std: Profile):
     p = prj.grid_pitch
+    from . import levels as _lv
+    _lv.place(prj, std)                              # multi-storey structure first: its equipment gets fixed positions, the grade layout follows
     fixed = [e for e in prj.equipment if e.position is not None]
     free = [e for e in prj.equipment if e.position is None]
     if not free:
         return
     use_lane = rackmod.wanted(prj)
     x = max((e.box()[1][0] for e in fixed), default=0.0) + (std.equip_spacing if fixed else 0.0)
+    if prj.tower:
+        x = max(x, prj.tower["x1"] + std.equip_spacing + 1000.0)
     # areas in order of first appearance (no area tags -> one block, as before)
     areas: dict = {}
     for e in free:

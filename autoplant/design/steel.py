@@ -218,4 +218,6 @@ def design(prj, routes, std):
                 rows.append({"member": c["id"], "kind": "platform column", "section": name or "NONE", "length_mm": H, "util": round(u, 2), "governing": "axial + bending",
                              "load_kN": round(Nc / 1000, 1), "mass_kg": round(mass_per_m(name) * H / 1000, 1) if name else 0.0, "count": 1,
                              "N_n": Nc, "Fh_n": 0.005 * Nc + std.platform_horizontal_kn * 1000.0 / ncol})
+    from .. import levels as _lv
+    rows += _lv.steel_rows(prj, std)
     return rows

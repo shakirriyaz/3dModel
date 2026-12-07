@@ -261,3 +261,37 @@ def test_lumen_method_and_short_circuit_hand_calc(built):
     from autoplant.services import protection as pt
     assert 10000.0 <= pt.mast_pitch(built[0]) <= 25000.0
     assert pt._std_ka(10.9) == 16 and pt._std_ka(26.0) == 31.5
+
+
+def test_multi_level_tower():
+    """Multi-storey structure: equipment on decks, steel, routed pipes, openings and a clean QC."""
+    import json
+    from autoplant.io_any import load_any
+    from autoplant.pipeline import build_model
+    from autoplant import levels
+    raw = open("examples/tower_unit.json", "rb").read()
+    prj, _ = load_any("examples/tower_unit.json", raw)
+    std, routes, rep = build_model(prj)
+    assert rep.errors == 0 and all(r.status == "routed" for r in routes.values())
+    assert len(prj.level_decks) == 3 and prj.tower
+    for e in prj.equipment:                                  # every item stands on its deck
+        if e.level:
+            assert e.elevation == {"L1": 4500, "L2": 9000, "L3": 13500}[e.level]
+    d1, d3 = prj.level_decks[0], prj.level_decks[2]
+    assert d3["columns"][0]["lo"][2] == d1["el_mm"] * 2          # columns are continuous: storey 3 starts at deck 2
+    assert any(o["kind"] == "pipe" for o in levels.openings(prj, routes))
+    assert any(r.get("kind") == "tower column" for r in prj._steel)
+    # a pipe above a deck is supported from the deck, not from grade
+    assert levels.floor_z(prj, (2500.0, -250.0, 10000.0)) == 9000.0
+    assert not [i for i in rep.items if i.check == "levels" and i.severity == "error"]
+
+
+def test_level_errors_reported():
+    from autoplant.io_any import load_any
+    from autoplant.pipeline import build_model
+    import json
+    d = json.load(open("examples/tower_unit.json"))
+    d["equipment"][0]["level"] = "L9"                        # undefined level
+    prj, _ = load_any("t.json", json.dumps(d).encode())
+    std, routes, rep = build_model(prj)
+    assert any(i.check == "levels" and i.severity == "error" and "L9" in i.message for i in rep.items)

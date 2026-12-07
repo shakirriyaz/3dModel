@@ -44,7 +44,7 @@ def run_qc(prj: Project, routes: dict[str, Route], std: Profile, stress=None) ->
               "valve_fit", "duplicate_nozzle_use", "rack_clash", "self_clash", "tee_geometry", "input_note", "spec_unknown", "size_not_in_spec",
               "valve_not_in_spec", "branch_not_in_spec", "builtin_catalogue", "support_span", "support_missing",
               "support_valve", "support_position", "support_load", "support_structure", "support_clash", "stress_conditions", "stress_sustained", "stress_expansion", "stress_sag",
-              "stress_nozzle", "stress_liftoff", "stress_external", "stress_model", "wall_thickness", "pressure_rating", "line_sizing", "design_conditions", "vent_drain", "valve_access", "valve_operability", "pump_suction", "maintenance_clearance", "slope", "insulation_clearance", "platform_clash", "platform_access", "steel_design", "steel_detail", "instruments", "electrical", "cable_trays", "hvac", "underground", "rack_steel_size", "valve_rating", "relief_sizing", "npsh", "vibration_screen", "safety_distance"]
+              "stress_nozzle", "stress_liftoff", "stress_external", "stress_model", "wall_thickness", "pressure_rating", "line_sizing", "design_conditions", "vent_drain", "valve_access", "valve_operability", "pump_suction", "maintenance_clearance", "slope", "insulation_clearance", "platform_clash", "platform_access", "levels", "steel_design", "steel_detail", "instruments", "electrical", "cable_trays", "hvac", "underground", "rack_steel_size", "valve_rating", "relief_sizing", "npsh", "vibration_screen", "safety_distance"]
 
     def add(check, sev, subj, msg, at=None):
         items.append(QCItem(check=check, severity=sev, subject=subj, message=msg,
@@ -71,6 +71,8 @@ def run_qc(prj: Project, routes: dict[str, Route], std: Profile, stress=None) ->
                   tuple(boxes[a][1][k] + std.equip_spacing / 2 for k in range(3)))
             bb = (tuple(boxes[b][0][k] - std.equip_spacing / 2 for k in range(3)),
                   tuple(boxes[b][1][k] + std.equip_spacing / 2 for k in range(3)))
+            if boxes[a][1][2] <= boxes[b][0][2] + 1 or boxes[b][1][2] <= boxes[a][0][2] + 1:
+                continue                                   # stacked on different decks: vertical clearance is checked by the levels check
             if _overlap(ba, bb):
                 hard = _overlap(boxes[a], boxes[b])
                 add("equipment_overlap", "error" if hard else "warning", f"{a}/{b}",
@@ -186,7 +188,8 @@ def run_qc(prj: Project, routes: dict[str, Route], std: Profile, stress=None) ->
                 add("equipment_clash", "error", lid, f"leg {i} intersects equipment {e.id}", _centre(sb, e.box()))
     # pipe vs rack steel (exact, no extra clearance)
     from . import structure as _st
-    steel = list(rackmod.boxes(prj)) + [m for m in _st.members(prj) if m[0].startswith("SS-")]
+    from . import levels as _lvm
+    steel = list(rackmod.boxes(prj)) + [m for m in _st.members(prj) if m[0].startswith("SS-")] + _lvm.obstacles(prj)
     for lid, i, a, b, r in seg_index:
         sb = _seg_box(a, b, r)
         for name, lo, hi in steel:
@@ -226,6 +229,8 @@ def run_qc(prj: Project, routes: dict[str, Route], std: Profile, stress=None) ->
     items += pipework.check(prj, routes, std, getattr(prj, "_stems", None))
     from . import structure
     items += structure.check(prj, routes, std)
+    from . import levels as _lvc
+    items += _lvc.check(prj, routes, std)
     from .design import check as designcheck
     items += designcheck.steel_check(prj, std)
     from . import steel_detail as _sdt

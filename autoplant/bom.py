@@ -128,7 +128,7 @@ def build_mto(prj: Project, routes: dict[str, Route]) -> list[dict]:
         st["qty"] += 1
         st["weight_kg"] += 12.0
         st["lines"].add(c["line"])
-    for p in prj.platforms:
+    for p in list(prj.platforms) + list(prj.level_decks):
         for code, desc, qty, unit, wt in ((f"PLATFORM-GRATING", "Platform deck grating (indicative)", p["area_m2"], "m2", p["area_m2"] * 25.0),
                                            (f"PLATFORM-HANDRAIL", "Handrail with toe board (indicative)", p["rail_m"], "m", p["rail_m"] * 12.0),
                                            (f"ACCESS-{p['access']['type'].upper()}", f"Access {p['access']['type']} to platform (indicative)", 1, "ea", p["weight_kg"] - p["area_m2"] * 45.0 - p["rail_m"] * 12.0)):

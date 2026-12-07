@@ -24,6 +24,9 @@ def _overlap(a, b, m=0.0):
     return all(a[0][k] < b[1][k] + m and b[0][k] < a[1][k] + m for k in range(3))
 
 
+from . import levels as _lv
+
+
 def _access_points(prj, routes, std, stems):
     pts = []
     for ln in prj.lines:
@@ -34,7 +37,7 @@ def _access_points(prj, routes, std, stems):
             if vt in pw.NO_HANDWHEEL:
                 continue
             hw_z = pos[2] + (std.valve_stem_base_mm + std.valve_stem_per_nps_mm * ln.nps if stem == "up" else 0.0)
-            if hw_z > max(std.max_operable_height_mm, std.platform_min_height_mm):
+            if hw_z - _lv.floor_z(prj, pos) > max(std.max_operable_height_mm, std.platform_min_height_mm):
                 pts.append({"line": ln.id, "valve": vt, "pos": pos, "hw_z": hw_z, "r": prj.dims(ln).rc})
     return pts
 
@@ -63,6 +66,8 @@ def members(prj: Project) -> list[tuple[str, tuple, tuple]]:
         a = p.get("access")
         if a:
             out.append((f"{p['id']}-{a['type'].upper()}", tuple(a["lo"]), tuple(a["hi"])))
+    from . import levels as _lv
+    out += _lv.members(prj)                                       # multi-storey structure
     for fr in prj.support_steel:                                  # steel under off-grade pipe supports
         for c in fr["columns"]:
             out.append((c["id"], tuple(c["lo"]), tuple(c["hi"])))
@@ -145,7 +150,7 @@ def generate(prj: Project, routes: dict, std: Profile, stems: dict | None):
             if vt in pw.NO_HANDWHEEL:
                 continue
             hw_z = pos[2] + (std.valve_stem_base_mm + std.valve_stem_per_nps_mm * ln.nps if stem == "up" else 0.0)
-            if std.max_operable_height_mm < hw_z <= max(std.max_operable_height_mm, std.platform_min_height_mm):
+            if std.max_operable_height_mm < hw_z - _lv.floor_z(prj, pos) <= max(std.max_operable_height_mm, std.platform_min_height_mm):
                 prj.chainwheels.append({"line": ln.id, "valve": vt, "pos": [round(v, 1) for v in pos], "hw_el": round(hw_z), "stem": stem, "reason": "handwheel above reach, below the platform threshold"})
     if not pts:
         return

@@ -151,6 +151,13 @@ def run(prj: Project, outdir: str, outputs=None, standard: str | None = None, ke
             f.write(st_report.csv_text([{"platform": p["id"], "el_mm": p["el_mm"], "area_m2": p["area_m2"], "rail_m": p["rail_m"], "access": p["access"]["type"], "access_side": p["access"]["side"],
                                          "over_rack": p["over_rack"], "columns": len(p["columns"]), "weight_kg": p["weight_kg"],
                                          "serves": "; ".join(f"{s['line']} {s['valve']} (hw EL {s['hw_el']})" for s in p["serves"])} for p in prj.platforms]))
+        if prj.level_decks:
+            from . import levels as _lvl
+            with open(out("level_schedule.csv"), "w") as f:
+                f.write(st_report.csv_text([{"deck": d["id"], "level": d["level"], "el_mm": d["el_mm"], "area_m2": d["area_m2"], "columns": len(d["columns"]), "weight_kg": d["weight_kg"],
+                                             "equipment": "; ".join(e.id for e in prj.equipment if e.level and _lvl.elevation_of(prj, e) == d["el_mm"])} for d in prj.level_decks]))
+            with open(out("deck_openings.csv"), "w") as f:
+                f.write(st_report.csv_text(_lvl.openings(prj, routes)))
     if "services" in outputs and prj.services:
         from .services import schedules as svc_sched
         for name, rows_ in svc_sched.tables(prj).items():

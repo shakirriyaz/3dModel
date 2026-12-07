@@ -217,11 +217,18 @@ def _on_rack_leg(prj: Project, run: Run, s: float) -> Optional[float]:
     return None
 
 
+def _lvfloor(prj, pos):
+    from . import levels as _lv
+    return _lv.floor_z(prj, pos)
+
+
 # ------------------------------------------------------------------ clash of a stanchion with things below the pipe
 def _stanchion_clear(prj, ln, pos, height, sec, routes, equip_boxes) -> bool:
     x, y = pos[0], pos[1]
-    lo = (x - sec / 2, y - sec / 2, 0.0)
-    hi = (x + sec / 2, y + sec / 2, max(height, 1.0))
+    from . import levels as _lv
+    fz = _lv.floor_z(prj, pos)                       # a pipe over a deck of the multi-storey structure stands on that deck, not on grade
+    lo = (x - sec / 2, y - sec / 2, fz)
+    hi = (x + sec / 2, y + sec / 2, fz + max(height, 1.0))
     for blo, bhi in equip_boxes:
         if all(lo[i] < bhi[i] and blo[i] < hi[i] for i in range(3)):
             return False
@@ -278,7 +285,7 @@ def generate(prj: Project, routes: dict[str, Route], std: Profile, only: set | N
             pos = point_at(run.pts, run.cum, s)
             if _on_rack_leg(prj, run, s) is not None or run.vertical(s):
                 return True
-            h = pos[2] - run.dm.r - 100.0
+            h = pos[2] - run.dm.r - 100.0 - _lvfloor(prj, pos)
             if h <= 150.0 or h > std.stanchion_max_height_mm:
                 return True
             return _stanchion_clear(prj, ln, pos, h, std.stanchion_section_mm, routes, equip)
@@ -516,9 +523,10 @@ def _finalize_line(prj: Project, ln, rt: Route, std: Profile, run: "Run", S: lis
                 prj.rack.extra_beams = list(prj.rack.extra_beams) + [(round(pos[0], 1), tier)]   # between two beams: add an intermediate rack beam
                 added_beam = True
         elif run.vertical(s):
-            mounting, h = "needs_steel", 0.0
+            from . import levels as _lvv
+            mounting, h = ("tower" if _lvv.in_tower(prj, pos) else "needs_steel"), 0.0
         else:
-            h = pos[2] - run.dm.r - 100.0
+            h = pos[2] - run.dm.r - 100.0 - _lvfloor(prj, pos)
             mounting = "sleeper" if h <= 150.0 else ("stanchion" if h <= std.stanchion_max_height_mm else "needs_steel")
             h = max(h, 0.0)
             if round(s, 1) in forced and mounting == "stanchion":
@@ -572,7 +580,7 @@ def rebuild_line(prj: Project, routes: dict, std: Profile, ln, items: list, orig
                 offbeam.add(s_)
         else:
             pos = point_at(run.pts, run.cum, s_)
-            h = pos[2] - run.dm.r - 100.0
+            h = pos[2] - run.dm.r - 100.0 - _lvfloor(prj, pos)
             if not run.vertical(s_) and 150.0 < h <= std.stanchion_max_height_mm and not _stanchion_clear(prj, ln, pos, h, std.stanchion_section_mm, routes, equip):
                 forced.add(s_)
     new = _finalize_line(prj, ln, rt, std, run, S, kinds, forced, offbeam, stool)

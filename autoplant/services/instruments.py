@@ -58,9 +58,10 @@ def _mount(space: Space, p, u, rc, ignore):
 
 def _access(prj, std, c):
     """grade (reachable from the ground) | platform (reachable from a deck) | none."""
-    if c[2] - BODY <= std.max_operable_height_mm:
+    from .. import levels as _lv
+    if c[2] - BODY - _lv.floor_z(prj, c) <= std.max_operable_height_mm:
         return "grade"
-    for pl in prj.platforms:
+    for pl in list(prj.platforms) + list(prj.level_decks):
         (x0, y0, z0), (x1, y1, z1) = pl["deck"]
         if x0 - 600 <= c[0] <= x1 + 600 and y0 - 600 <= c[1] <= y1 + 600 and 0 <= c[2] - z1 <= std.max_operable_height_mm:
             return "platform"
@@ -174,8 +175,10 @@ def generate(prj, routes, std, space: Space) -> list[dict]:
                         p = (cx + ca * Rh, y0 + (y1 - y0) * zf, zc + sa * Rh)
                         n = (ca, 0.0, sa)
                     c = (p[0] + n[0] * (BODY + 80), p[1] + n[1] * (BODY + 80), p[2] + n[2] * (BODY + 80))
-                    if kind in ("PT", "TT", "LT", "DPT", "LG") and c[2] - BODY > std.max_operable_height_mm:
-                        c = (c[0], c[1], std.max_operable_height_mm - BODY - 100.0)             # transmitter / gauge at reach height, impulse line or thermowell head to the tap above
+                    from .. import levels as _lv
+                    fz_ = _lv.floor_z(prj, c)
+                    if kind in ("PT", "TT", "LT", "DPT", "LG") and c[2] - BODY - fz_ > std.max_operable_height_mm:
+                        c = (c[0], c[1], fz_ + std.max_operable_height_mm - BODY - 100.0)             # transmitter / gauge at reach height, impulse line or thermowell head to the tap above
                         remote.append(kind)
                     b = box((c[0] - BODY, c[1] - BODY, c[2] - BODY), (c[0] + BODY, c[1] + BODY, c[2] + BODY))
                     if space.clear(b, 40.0, ignore=(f"equipment {e.id}",)):

@@ -1,0 +1,27 @@
+{
+ "name": "Multi-storey tower example (synthetic)",
+ "standard": "generic",
+ "levels": [{"id": "L1", "elevation": 4500, "name": "First floor"}, {"id": "L2", "elevation": 9000, "name": "Second floor"}, {"id": "L3", "elevation": 13500, "name": "Top floor"}],
+ "equipment": [
+  {"id": "V-001", "kind": "vessel_vertical", "level": "L3", "size": [2000, 2000, 3500]},
+  {"id": "V-002", "kind": "vessel_vertical", "level": "L3", "size": [1600, 1600, 3000]},
+  {"id": "E-001", "kind": "exchanger", "level": "L2", "size": [4000, 900, 900]},
+  {"id": "V-003", "kind": "vessel_vertical", "level": "L2", "size": [1800, 1800, 3000]},
+  {"id": "V-004", "kind": "vessel_vertical", "level": "L1", "size": [2000, 2000, 3500]},
+  {"id": "P-001A", "kind": "pump"},
+  {"id": "P-001B", "kind": "pump"},
+  {"id": "P-002", "kind": "pump"}
+ ],
+ "lines": [
+  {"id": "L-001", "from": "V-001", "to": "V-003", "nps": 4, "spec": "A1", "service": "liquid", "valves": ["gate"]},
+  {"id": "L-002", "from": "V-002", "to": "E-001", "nps": 3, "spec": "A1", "service": "liquid", "valves": ["gate"]},
+  {"id": "L-003", "from": "E-001", "to": "V-004", "nps": 3, "spec": "A1", "service": "liquid", "valves": []},
+  {"id": "L-004", "from": "V-003", "to": "V-004", "nps": 4, "spec": "A1", "service": "liquid", "valves": ["gate"]},
+  {"id": "L-005", "from": "V-004", "to": "P-001A", "nps": 4, "spec": "A1", "service": "liquid", "valves": ["gate"]},
+  {"id": "L-006", "from": "V-004", "to": "P-001B", "nps": 4, "spec": "A1", "service": "liquid", "valves": ["gate"]},
+  {"id": "L-007", "from": "P-001A", "to": "V-001", "nps": 3, "spec": "A1", "service": "liquid", "valves": ["check", "gate"]},
+  {"id": "L-008", "from": "P-001B", "to": "@L-007", "nps": 3, "spec": "A1", "service": "liquid", "valves": ["check"]},
+  {"id": "L-009", "from": "V-003", "to": "P-002", "nps": 3, "spec": "A1", "service": "liquid", "valves": ["gate"]},
+  {"id": "L-010", "from": "P-002", "to": "@FREE", "nps": 3, "spec": "A1", "service": "liquid", "valves": ["check"]}
+ ]
+}

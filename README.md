@@ -41,6 +41,21 @@ IfcDuctSegment, IfcFooting, ...) and DXF layers `SVC-*`. Everything is **rule-ba
 * **Pipe shoes and chains** (`steel_detail.py`): every rest / guide / anchor on a horizontal pipe gets a shoe plate with M12-M20 U-bolts, guide plates (3 mm gap) or anchor stops;
   chainwheel valves get a chain drop checked for clearance (chain guide brackets up to 900 mm when the rim is blocked).
 
+## Multi-storey structures (equipment on decks)
+
+Define the decks and say which deck each item stands on (`examples/tower_unit.json`):
+
+```json
+"levels": [{"id": "L1", "elevation": 4500}, {"id": "L2", "elevation": 9000}],
+"equipment": [{"id": "V-001", "kind": "vessel_vertical", "level": "L2"}, ...]
+```
+
+What it does (`autoplant/levels.py`): the equipment of each deck is packed in rows on that deck (all decks share one plan footprint, `tower_width` wide, beside the pipe-rack lane); the base of each item is the deck top.
+Steel is generated for every storey: perimeter columns (continuous from grade, spacing <= `tower_bay`), perimeter deck beams, deck plate, handrail and one stair per storey. Columns, beams and stairs are obstacles for the router;
+pipes pass the deck plate through floor openings (`deck_openings.csv`); pipe supports and valve / instrument reach are measured from the deck below the item, not from grade; the steel design sizes deck beams and columns
+(each column length carries every deck above it) and footings are generated under the ground-storey columns only; QC check `levels` reports undefined levels, equipment passing through a deck or too close to the framing above, pipe runs inside a slab, and equipment near a deck edge.
+Not modelled (PLACEHOLDER): interior columns, bracing of the tower, stair landings, openings in the deck plate, vessel skirts and supports, hung equipment, crane and monorail beams. Grade equipment is laid out as before, beside the tower.
+
 ## Pipeline
 `input -> size-aware templates -> area/rack-aware layout -> nozzles -> 3D routing -> QC gates -> outputs`
 
